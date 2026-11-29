@@ -10,6 +10,7 @@ declare module "next-auth" {
     name?: string | null;
     role?: string;
     type?: string;
+    rememberMe?: boolean;
   }
 
   interface Session {
@@ -30,5 +31,6 @@ declare module "next-auth/jwt" {
     name?: string | null;
     role?: string;
     type?: string;
+    rememberMe?: boolean;
   }
 }

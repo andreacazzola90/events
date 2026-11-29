@@ -5,6 +5,7 @@ import { Suspense, useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import PageHeading from '../components/PageHeading';
 import LoadingAnimation from '../components/LoadingAnimation';
+import { getSafeCallbackPath } from '../../lib/auth-session';
 
 const authInputClassName = 'w-full border border-black/20 px-4 py-3 text-black placeholder:text-black/40 caret-black focus:outline-none focus:border-black transition-colors bg-white text-sm';
 
@@ -18,12 +19,13 @@ function AuthPageContent() {
         : requestedMode === 'forgot'
             ? 'forgot'
             : 'login';
+    const sessionExpired = searchParams?.get('sessionExpired') === '1';
 
     useEffect(() => {
         if (session) {
-            router.replace('/me');
+            router.replace(getSafeCallbackPath(searchParams?.get('callbackUrl'), window.location.origin) || '/me');
         }
-    }, [session, router]);
+    }, [session, router, searchParams]);
 
     if (status === 'loading') {
         return <LoadingAnimation message="Verifica dell’accesso in corso..." className="min-h-screen" />;
@@ -48,7 +50,17 @@ function AuthPageContent() {
                     <div>
                     {view === 'login' && (
                         <>
-                            <LoginForm />
+                            {sessionExpired && (
+                                <div
+                                    role="alert"
+                                    aria-live="assertive"
+                                    aria-atomic="true"
+                                    className="mb-5 border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                                >
+                                    La sessione è scaduta. Accedi di nuovo per continuare.
+                                </div>
+                            )}
+                            <LoginForm callbackUrl={searchParams?.get('callbackUrl') ?? null} />
                             <div className="mt-6 pt-6 border-t border-black/10 flex flex-col gap-2 text-sm text-black/60">
                                 <span>
                                     Non hai un account?{' '}
@@ -115,9 +127,10 @@ export default function AuthPage() {
     );
 }
 
-function LoginForm() {
+function LoginForm({ callbackUrl }: { callbackUrl: string | null }) {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [rememberMe, setRememberMe] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const router = useRouter();
@@ -132,12 +145,17 @@ function LoginForm() {
                 redirect: false,
                 email,
                 password,
+                rememberMe: rememberMe ? 'true' : 'false',
             });
 
             if (result?.error) {
                 setError('Email o password non corretti.');
             } else if (result?.ok) {
-                router.push('/me');
+                const safeCallbackPath = getSafeCallbackPath(
+                    callbackUrl,
+                    window.location.origin,
+                );
+                router.push(safeCallbackPath || '/me');
                 router.refresh();
             }
         } catch {
@@ -180,6 +198,17 @@ function LoginForm() {
                     disabled={loading}
                 />
             </div>
+            <label className="flex items-center gap-2 text-sm text-black">
+                <input
+                    type="checkbox"
+                    name="rememberMe"
+                    checked={rememberMe}
+                    onChange={event => setRememberMe(event.target.checked)}
+                    disabled={loading}
+                    className="h-4 w-4 accent-black"
+                />
+                Resta collegato
+            </label>
             <button
                 type="submit"
                 className="btn btn-primary w-full disabled:opacity-50"

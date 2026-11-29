@@ -30,6 +30,11 @@ The platform includes:
 - Storage: Supabase (images and generated story assets)
 - E2E tests: Cypress
 
+Credentials sessions expire after 30 days of inactivity, or 365 days when
+"Resta collegato" is selected at login. The session can end sooner after logout,
+browser cookie removal, or a secret change. This setting does not affect the
+separate Google Calendar authorization.
+
 ## 3) Main runtime flows
 
 ### 3.1 Create event from image

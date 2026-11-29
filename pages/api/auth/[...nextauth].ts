@@ -1,7 +1,13 @@
 import NextAuth from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
+import { encode as encodeJwt } from 'next-auth/jwt';
 import bcrypt from 'bcrypt';
 import { prisma } from '@/lib/prisma';
+import {
+  DEFAULT_JWT_MAX_AGE_SECONDS,
+  SESSION_COOKIE_MAX_AGE_SECONDS,
+  getAuthJwtMaxAge,
+} from '../../../lib/auth-session';
 
 export const authOptions: any = {
   providers: [
@@ -9,7 +15,8 @@ export const authOptions: any = {
       name: 'Credentials',
       credentials: {
         email: { label: "Email", type: "email" },
-        password: { label: "Password", type: "password" }
+        password: { label: "Password", type: "password" },
+        rememberMe: { label: "Resta collegato", type: "text" },
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) {
@@ -71,12 +78,21 @@ export const authOptions: any = {
           name: (user as any).name || null,
           role: nextRole,
           type: nextType,
+          rememberMe: credentials.rememberMe === 'true',
         };
       }
     })
   ],
   session: {
-    strategy: 'jwt'
+    strategy: 'jwt',
+    maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
+  },
+  jwt: {
+    maxAge: DEFAULT_JWT_MAX_AGE_SECONDS,
+    encode: (params: Parameters<typeof encodeJwt>[0]) => encodeJwt({
+      ...params,
+      maxAge: getAuthJwtMaxAge(params.token),
+    }),
   },
   pages: {
     signIn: '/auth',
@@ -90,6 +106,7 @@ export const authOptions: any = {
         token.name = user.name;
         token.role = user.role;
         token.type = user.type || user.role || 'user';
+        token.rememberMe = user.rememberMe === true;
       }
       if (trigger === 'update' && token.id) {
         const userId = Number(token.id);
@@ -108,6 +125,7 @@ export const authOptions: any = {
       return token;
     },
     async session({ session, token }: any) {
+      session.expires = new Date(Date.now() + getAuthJwtMaxAge(token) * 1000).toISOString();
       if (session.user) {
         session.user.id = token.id as string;
         session.user.email = token.email as string;

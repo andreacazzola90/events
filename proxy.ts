@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getToken } from 'next-auth/jwt';
+import { hasSessionCookie } from './lib/auth-session';
 
 // Manual middleware (instead of withAuth's wrapper) to avoid ambiguity around
 // secure-cookie/runtime detection that caused valid session tokens (correctly
@@ -24,6 +25,9 @@ export default async function proxy(req: NextRequest) {
 
   const signInUrl = new URL('/auth', req.url);
   signInUrl.searchParams.set('callbackUrl', req.nextUrl.pathname + req.nextUrl.search);
+  if (hasSessionCookie(req.cookies.getAll())) {
+    signInUrl.searchParams.set('sessionExpired', '1');
+  }
   return NextResponse.redirect(signInUrl);
 }
 

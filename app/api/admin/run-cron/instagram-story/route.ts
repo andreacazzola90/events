@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAdminAuth } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
+import { getCronDispatchOrigin } from "../../../../../lib/cron-dispatch";
 
 export const maxDuration = 300;
 
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
         target === "visitpedemontana"
           ? "/api/cron/scrape-visitpedemontana"
           : "/api/cron/generate-instagram-story";
-      const targetUrl = new URL(targetPath, request.url);
+      const targetUrl = new URL(targetPath, getCronDispatchOrigin(new URL(request.url).origin));
       if (dryRun && target === "visitpedemontana") {
         targetUrl.searchParams.set("dryRun", "1");
       }
@@ -62,13 +63,17 @@ export async function POST(request: NextRequest) {
         const res = await fetch(targetUrl, {
           method: "GET",
           headers,
+          redirect: "manual",
         });
 
+        if (res.status >= 300 && res.status < 400) {
+          throw new Error("Cron endpoint returned a redirect");
+        }
         const text = await res.text();
         try {
           data = JSON.parse(text);
         } catch {
-          data = { raw: text };
+          throw new Error("Cron endpoint returned a non-JSON response");
         }
         if (!res.ok || ["error", "partial-error", "failed"].includes(data?.status)) {
           jobStatus = "failed";

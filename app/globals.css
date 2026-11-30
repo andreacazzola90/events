@@ -1409,6 +1409,53 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
   border-top-color: #d65a38;
 }
 
+@media (max-width: 1023px) {
+  .events-full-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .events-full-layout {
+    display: grid;
+    grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 2.5rem;
+  }
+
+  .events-filter-sidebar {
+    position: sticky;
+    top: 7rem;
+    max-height: calc(100vh - 8.5rem);
+    overflow-y: auto;
+    padding: 1.25rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: #171717;
+    scrollbar-width: thin;
+  }
+
+  .events-filter-sidebar > .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .events-filter-sidebar [aria-label="Periodo eventi"] {
+    flex-direction: column;
+  }
+
+  .events-filter-sidebar [aria-label="Periodo eventi"] button {
+    width: 100%;
+  }
+
+  .events-filter-sidebar #advanced-event-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .events-full-layout > .event-list-grid {
+    min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .events-page button:not(.quick-filter):hover {
   border-color: #df6346;
 }

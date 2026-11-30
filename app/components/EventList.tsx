@@ -330,7 +330,7 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
   }
 
   return (
-    <div className="space-y-8">
+    <div className={mode === "full" ? "events-full-layout space-y-8" : "space-y-8"}>
       {mode === "quick" ? (
         <div className="quick-filters">
           <div className="quick-filters-scroll flex gap-2 overflow-x-auto" role="group" aria-label="Filtra per periodo">
@@ -361,7 +361,7 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
           </div>
         </div>
       ) : (
-        <div className="space-y-4 bg-transparent py-2 md:py-4">
+        <aside className="events-filter-sidebar space-y-4 bg-transparent py-2 md:py-4" aria-label="Filtri eventi">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(190px,0.8fr)]">
             <label className="flex min-w-0 items-center gap-2 border border-black/20 px-3 focus-within:border-black">
               <AppIcon name="search" className="h-5 w-5 shrink-0 text-[var(--accent)]" />
@@ -482,7 +482,7 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
               </label>
             </div>
           )}
-        </div>
+        </aside>
       )}
 
       {(() => {

@@ -2410,6 +2410,7 @@ body:has(.rocket-scene-overlay) {
 .journey-rocket-body { fill: #f4e3bf; stroke: #65584b; stroke-width: 5; }
 .journey-rocket-nose,
 .journey-rocket-fin { fill: #d87955; stroke: #65584b; stroke-width: 5; stroke-linejoin: round; }
+.journey-rocket-build .journey-rocket-fin-left { opacity: 0.12; }
 .journey-rocket-window { fill: #81b9b1; stroke: #65584b; stroke-width: 5; }
 .journey-motor { fill: #557a7b; stroke: #65584b; stroke-width: 4; }
 .journey-exhaust { fill: #ffd276; opacity: 0; }

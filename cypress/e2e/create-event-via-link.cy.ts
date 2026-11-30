@@ -425,8 +425,10 @@ describeByTitle('Immersive event creation journey', () => {
       .and(status => expect(Number(status.attr('data-message-duration'))).to.eq(expectedDisplayDuration(status.text().trim())));
     cy.tick(6999);
     cy.get(`${scene} [role="status"]`).should('contain', 'Scansione pagina web in corso');
+    cy.get(`${scene} .journey-narration`).should('contain', 'garage');
     cy.tick(1);
     cy.get(`${scene} [role="status"]`).should('contain', 'Sto leggendo la pagina per individuare gli eventi');
+    cy.get(`${scene} .journey-narration`).should('contain', 'garage');
     expectUnderHeader();
     cy.then(() => finishScan());
     cy.wait('@scanLink');
@@ -436,7 +438,6 @@ describeByTitle('Immersive event creation journey', () => {
   it('follows real stages in order and launches only after publication is confirmed', () => {
     let finishScan: () => void;
     let finishDuplicates: () => void;
-    let confirmPublication: () => void;
     const observedStages: string[] = [];
     cy.intercept('POST', '/api/process-link', request => new Promise<void>(resolve => {
       finishScan = () => { request.reply({ events: [draft], imageUrl: null }); resolve(); };
@@ -447,12 +448,9 @@ describeByTitle('Immersive event creation journey', () => {
         resolve();
       };
     })).as('duplicates');
-    cy.intercept('POST', '/api/events', request => new Promise<void>(resolve => {
-      confirmPublication = () => {
-        request.reply({ statusCode: 201, body: { id: 4242, slug: 'scansione-mock-3d' } });
-        resolve();
-      };
-    })).as('publishEvent');
+    cy.intercept('POST', '/api/events', {
+      delay: 2000, statusCode: 201, body: { id: 4242, slug: 'evento-narrativo-mock' },
+    }).as('publishEvent');
     cy.visit('/crea', { onBeforeLoad(window) { window.localStorage.setItem('eventscanner:autopublish', '1'); } });
     cy.wait('@scanSession');
     cy.get('[data-testid="autopublish-toggle"]').should('be.checked');
@@ -482,17 +480,47 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get(`${scene} [data-journey-scene="ignite"]`).should('be.visible').then(() => observedStages.push('ignite'));
     cy.get(`${scene} .journey-clamp`).should('exist');
     cy.get(`${scene} [data-journey-scene="launch"]`).should('not.exist');
-    cy.clock(Date.now(), ['setTimeout', 'clearTimeout']);
-    cy.then(() => confirmPublication());
     cy.wait('@publishEvent');
     cy.get(`${scene} [data-rocket-stage="launch"]`).should('be.visible');
     cy.get(`${scene} [data-journey-scene="launch"]`).should('be.visible')
       .then(() => observedStages.push('launch'));
     cy.get(`${scene} .journey-rocket-launch`).should('exist');
     cy.get(`${scene} canvas`).should('not.exist');
+    cy.get(`${scene} [role="status"]`).should('contain', 'Pubblicazione completata')
+      .and(status => expect(Number(status.attr('data-message-duration'))).to.be.at.least(7000));
     cy.then(() => expect(observedStages).to.deep.equal(['build', 'position', 'ignite', 'launch']));
-    cy.tick(1000);
+    cy.wait(1100);
     cy.get(`${scene} [role="status"]`).should('contain', 'Pubblicazione completata');
+  });
+
+  it('keeps review as a working button while the overlay has only the homepage link', () => {
+    let finishDuplicates: () => void;
+    let publishRequests = 0;
+    cy.intercept('POST', '/api/process-link', { statusCode: 200, body: { events: [draft], imageUrl: null } });
+    cy.intercept('POST', '**/api/events/check-duplicates', request => new Promise<void>(resolve => {
+      finishDuplicates = () => {
+        request.reply({ statusCode: 200, body: { duplicates: [null] } });
+        resolve();
+      };
+    })).as('duplicates');
+    cy.intercept('POST', '/api/events', request => {
+      publishRequests++;
+      request.reply({ statusCode: 201, body: { id: 4242, slug: 'evento-narrativo-mock' } });
+    });
+    cy.visit('/crea', { onBeforeLoad(window) { window.localStorage.setItem('eventscanner:autopublish', '1'); } });
+    cy.wait('@scanSession');
+    cy.get('input[type="url"]').clear().type('https://example.com/evento');
+    cy.contains('button', 'Estrai evento').click();
+    cy.get(`${scene} [data-journey-scene="position"]`).should('be.visible');
+    cy.get(`${scene} a`).should('have.length', 1).and('have.attr', 'href', '/');
+    cy.get(`${scene} [data-testid="autopilot-review"]`).should('be.visible').click();
+    cy.get('[data-testid="autopilot-stopped"]').should('contain', 'Hai scelto di rivedere i dettagli');
+    cy.location('pathname').should('eq', '/crea');
+    cy.then(() => {
+      expect(publishRequests).to.eq(0);
+      finishDuplicates();
+    });
+    cy.wait('@duplicates');
   });
 
   it('keeps the real status separate from the cinematic narration', () => {
@@ -578,10 +606,37 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get(`${scene} [role="status"]`).should('be.visible');
   });
 
+  it('shows the confirmed liftoff statically when reduced motion is enabled', () => {
+    cy.intercept('POST', '/api/process-link', { statusCode: 200, body: { events: [draft], imageUrl: null } });
+    cy.intercept('POST', '**/api/events/check-duplicates', { statusCode: 200, body: { duplicates: [null] } });
+    cy.intercept('POST', '/api/events', { statusCode: 201, body: { id: 4242, slug: 'evento-narrativo-mock' } }).as('publishEvent');
+    cy.viewport(1280, 900);
+    cy.visit('/crea', { onBeforeLoad(window) { window.localStorage.setItem('eventscanner:autopublish', '1'); } });
+    cy.wait('@scanSession');
+    cy.then(() => Cypress.automation('remote:debugger:protocol', {
+      command: 'Emulation.setEmulatedMedia',
+      params: { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] },
+    }));
+    cy.get('input[type="url"]').clear().type('https://example.com/evento');
+    cy.contains('button', 'Estrai evento').click();
+    cy.wait('@publishEvent');
+    cy.get(`${scene} [data-rocket-stage="launch"]`).should('be.visible');
+    cy.get(`${scene} .journey-rocket-launch`).should(rocket => {
+      const style = getComputedStyle(rocket[0]);
+      expect(style.animationName).to.eq('none');
+      expect(rocket[0].parentElement?.getAttribute('transform')).to.eq('translate(472 170) scale(.9)');
+    });
+    cy.get(`${scene} [role="status"]`).should('contain', 'Pubblicazione completata');
+    cy.then(() => Cypress.automation('remote:debugger:protocol', {
+      command: 'Emulation.setEmulatedMedia',
+      params: { features: [] },
+    }));
+  });
+
   for (const source of ['image', 'pdf', 'shared']) {
     it(`uses the same overlay for ${source} scanning with the real phase message`, () => {
       cy.intercept('POST', source === 'pdf' ? '/api/process-pdf' : '/api/process-image', {
-        statusCode: 503, delay: source === 'pdf' ? 6000 : 3000, body: { code: 'VISION_SERVICE_UNAVAILABLE', error: 'Scansione mock terminata' },
+        statusCode: 503, delay: source === 'pdf' ? 12000 : 3000, body: { code: 'VISION_SERVICE_UNAVAILABLE', error: 'Scansione mock terminata' },
       }).as('scanFile');
       if (source === 'shared') {
         cy.intercept('GET', '/api/share-target?shareId=scan-3d', {
@@ -597,7 +652,7 @@ describeByTitle('Immersive event creation journey', () => {
       cy.get(scene).should('be.visible').and('have.attr', 'data-loading-phase', source === 'pdf' ? 'scan-pdf' : source === 'shared' ? 'shared-image' : 'scan-image');
       cy.get(`${scene} [role="status"]`).should('contain', source === 'pdf' ? 'Scansione PDF in corso' : source === 'shared' ? 'Scansione immagine condivisa in corso' : 'Scansione immagine in corso');
       if (source === 'pdf') {
-        cy.wait(3000);
+        cy.wait(7000);
         cy.get(`${scene} [role="status"]`).should('contain', 'Sto leggendo il testo del PDF');
       }
       cy.wait('@scanFile');

@@ -5,6 +5,7 @@ import type { RocketStage } from '../../lib/event-autopilot';
 
 export interface EventCreationJourneyProps {
     stage: RocketStage;
+    reducedMotion?: boolean;
     onLaunchEnd?: () => void;
 }
 
@@ -12,8 +13,9 @@ const launchAnimationEnd = (event: AnimationEvent<SVGGElement>, onLaunchEnd?: ()
     if (event.animationName === 'rocket-liftoff') onLaunchEnd?.();
 };
 
-function Rocket({ stage, onLaunchEnd }: EventCreationJourneyProps) {
+function Rocket({ stage, reducedMotion, onLaunchEnd }: EventCreationJourneyProps) {
     const position = stage === 'build' ? 'translate(470 356) scale(.8)'
+        : stage === 'launch' && reducedMotion ? 'translate(472 170) scale(.9)'
         : stage === 'position' ? 'translate(472 350) scale(.9)'
             : stage === 'launch' ? 'translate(472 350) scale(.9)' : 'translate(472 350) scale(.9)';
 
@@ -25,7 +27,8 @@ function Rocket({ stage, onLaunchEnd }: EventCreationJourneyProps) {
             >
                 <path className="journey-rocket-body" d="M0 -112 C-22 -91 -25 -49 -22 5 L22 5 C25 -49 22 -91 0 -112Z" />
                 <path className="journey-rocket-nose" d="M0 -112 C-10 -102 -17 -91 -21 -78 Q0 -88 21 -78 C17 -91 10 -102 0 -112Z" />
-                <path className="journey-rocket-fin" d="M-21 -23 -43 10 -20 1Z M21 -23 43 10 20 1Z" />
+                <path className="journey-rocket-fin journey-rocket-fin-left" d="M-21 -23 -43 10 -20 1Z" />
+                <path className="journey-rocket-fin journey-rocket-fin-right" d="M21 -23 43 10 20 1Z" />
                 <path className="journey-rocket-window" d="M0 -68a12 12 0 1 0 0 24a12 12 0 1 0 0-24Z" />
                 <path className="journey-motor" d="M-13 5 Q0 20 13 5 L10 27 Q0 34 -10 27Z" />
                 <path className="journey-exhaust" d="M-8 29 Q-6 62 0 72 Q6 60 8 29Z" />
@@ -36,7 +39,7 @@ function Rocket({ stage, onLaunchEnd }: EventCreationJourneyProps) {
 
 function YoungMaker() {
     return (
-        <g className="journey-maker" aria-hidden="true">
+        <g className="journey-maker" transform="translate(0 -48)" aria-hidden="true">
             <path d="M302 401 Q323 383 344 402 L355 462 H291Z" />
             <path d="M307 396 Q309 377 327 375 Q348 377 350 400 L340 407 333 394 314 407Z" />
             <circle cx="328" cy="391" r="2" />
@@ -121,7 +124,7 @@ function LaunchScene() {
     );
 }
 
-export default function EventCreationJourney({ stage, onLaunchEnd }: EventCreationJourneyProps) {
+export default function EventCreationJourney({ stage, reducedMotion, onLaunchEnd }: EventCreationJourneyProps) {
     return (
         <svg
             className="journey-illustration"
@@ -143,19 +146,14 @@ export default function EventCreationJourney({ stage, onLaunchEnd }: EventCreati
                     <stop offset="0" stopColor="#a3d8d0" />
                     <stop offset="1" stopColor="#e9c79e" />
                 </linearGradient>
-                <filter id="journey-paper" x="-10%" y="-10%" width="120%" height="120%">
-                    <feTurbulence baseFrequency=".7" numOctaves="2" seed="12" type="fractalNoise" />
-                    <feColorMatrix values="0 0 0 0 0.45 0 0 0 0 0.36 0 0 0 0 0.25 0 0 0 .11 0" />
-                    <feBlend in="SourceGraphic" mode="soft-light" />
-                </filter>
             </defs>
-            <g filter="url(#journey-paper)">
+            <g>
                 {stage === 'build' && <GarageScene />}
                 {stage === 'position' && <FactoryScene />}
                 {(stage === 'ignite' || stage === 'stopped') && <IslandScene />}
                 {stage === 'launch' && <LaunchScene />}
             </g>
-            <Rocket stage={stage} onLaunchEnd={onLaunchEnd} />
+            <Rocket stage={stage} reducedMotion={reducedMotion} onLaunchEnd={onLaunchEnd} />
         </svg>
     );
 }

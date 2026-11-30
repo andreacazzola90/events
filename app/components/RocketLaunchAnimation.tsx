@@ -89,7 +89,8 @@ export default function RocketLaunchAnimation({
     const messageSequenceKey = messageSequence?.join('\u0000');
     const messages = useMemo(() => {
         const sequence = messageSequenceKey?.split('\u0000').filter(Boolean) ?? [];
-        return sequence.length ? sequence : [message ?? ROCKET_STAGE_LABELS[stage]];
+        const defaultMessage = stage === 'launch' ? 'Pubblicazione completata. Scegli cosa fare.' : ROCKET_STAGE_LABELS[stage];
+        return sequence.length ? sequence : [message ?? defaultMessage];
     }, [message, messageSequenceKey, stage]);
     const [messageIndex, setMessageIndex] = useState(0);
 
@@ -159,7 +160,7 @@ export default function RocketLaunchAnimation({
             data-journey-scene={showJourney ? stage : undefined}
         >
             {showJourney
-                ? <EventCreationJourney stage={stage} onLaunchEnd={onLaunchEnd} />
+                ? <EventCreationJourney stage={stage} reducedMotion={reducedMotion} onLaunchEnd={onLaunchEnd} />
                 : <CompactRocket />}
             {showJourney && <p className="journey-narration" data-narration-duration={narrationDuration}>{narration}</p>}
             <p

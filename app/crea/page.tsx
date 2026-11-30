@@ -8,7 +8,6 @@ import LoadingAnimation from '../components/LoadingAnimation';
 import RocketLaunchAnimation from '../components/RocketLaunchAnimation';
 import PageHeading from '../components/PageHeading';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import ImageUploader from '../components/ImageUploader';
 import CreationJobs, { uploadCreationJob, type JobStatus } from './CreationJobs';
 import { DuplicateMatch, EventData } from '../types/event';
@@ -68,7 +67,6 @@ const OPTIMISTIC_STATUS_LABELS: Record<OptimisticEventStatus, string> = {
 };
 
 export default function CreaEvento() {
-    const router = useRouter();
     const [events, setEvents] = useState<EventData[]>([]);
     const [optimisticEvents, setOptimisticEvents] = useState<OptimisticEvent[] | null>(null);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -806,7 +804,7 @@ export default function CreaEvento() {
             </span>
             <span className="rocket-edit-actions">
                 {result?.slugs.map((slug, index) => (
-                    <button key={slug} type="button" onClick={() => router.push(`/events/${slug}/edit`)}>
+                    <button key={slug} type="button" onClick={() => window.location.assign(`/events/${slug}/edit`)}>
                         {result.count === 1 ? 'Modifica evento' : `Modifica evento ${index + 1}`}
                     </button>
                 ))}

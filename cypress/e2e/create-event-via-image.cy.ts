@@ -804,6 +804,74 @@ describe('Event creation autopilot', () => {
     autopublishEnabled = false;
   });
 
+  it('keeps the background animation open until the user chooses the populated editor', () => {
+    let id: string;
+    let published = false;
+    cy.intercept('POST', endpoint, request => {
+      id = String(request.headers['idempotency-key']);
+      request.reply({ statusCode: 202, body: { id, status: 'queued' } });
+    });
+    cy.intercept({ method: 'GET', pathname: `${endpoint}/*` }, request => {
+      if (!id || !request.url.endsWith(`/${id}`)) return request.reply({ statusCode: 404 });
+      request.reply({ body: published
+        ? { id, status: 'published', events: [{ index: 0, status: 'published', slug: 'concerto-4242' }] }
+        : { id, status: 'processing', events: [] } });
+    });
+    cy.intercept('GET', '/api/auth/session', { body: { user: { id: '1', role: 'user' }, expires: '2099-01-01' } });
+    cy.intercept('GET', '/api/events/4242', { body: { ...event, id: 4242, createdById: 1, media: [] } }).as('editEvent');
+    cy.get('input[type="file"]').first().selectFile('cypress/fixtures/event-poster.png', { force: true });
+    cy.get('[data-loading-scene]').should('contain', 'File ricevuto');
+    cy.get('[data-loading-scene]').contains('a', 'Torna alla home page').should('have.attr', 'href', '/');
+    cy.get('[data-loading-scene]').contains('Modifica disponibile dopo la pubblicazione');
+    cy.then(() => { published = true; });
+    cy.get('[data-loading-scene]').contains('a', 'Modifica evento', { timeout: 15000 })
+      .should('have.attr', 'href', '/events/concerto-4242/edit');
+    cy.location('pathname').should('eq', '/crea');
+    cy.contains('a', 'Modifica evento').click();
+    cy.wait('@editEvent');
+    cy.get('input[name="title"]').should('have.value', event.title);
+    cy.get('input[name="date"]').should('have.value', '2026-12-01');
+    cy.get('input[name="location"]').should('have.value', event.location);
+  });
+
+  it('keeps link publication on the animation instead of redirecting', () => {
+    cy.intercept('POST', '/api/process-link', { delay: 500, body: { events: [event] } });
+    cy.intercept('POST', '/api/events/check-duplicates', { body: { duplicates: [null] } });
+    cy.intercept('POST', '/api/events', { delay: 500, statusCode: 201, body: { id: 4242, slug: 'concerto-4242' } }).as('publishLink');
+    cy.get('input[type="url"]').type('https://example.com/event');
+    cy.contains('button', 'Estrai evento').click();
+    cy.get('[data-loading-scene]').contains('a', 'Torna alla home page').should('have.attr', 'href', '/');
+    cy.wait('@publishLink');
+    cy.get('[data-loading-scene]').contains('a', 'Modifica evento').should('have.attr', 'href', '/events/concerto-4242/edit');
+    cy.location('pathname').should('eq', '/crea');
+  });
+
+  it('offers an edit link for every published event without redirecting', () => {
+    cy.intercept('POST', '/api/process-link', { body: { events: [event, { ...event, title: 'Secondo concerto', time: '21:00' }] } });
+    cy.intercept('POST', '/api/events/check-duplicates', { body: { duplicates: [null, null] } });
+    cy.intercept('POST', '/api/events', request => {
+      request.reply({ statusCode: 201, body: { slug: request.body.title === event.title ? 'concerto-4242' : 'secondo-4243' } });
+    });
+    cy.get('input[type="url"]').type('https://example.com/program');
+    cy.contains('button', 'Estrai evento').click();
+    cy.get('[data-loading-scene] a[href="/events/concerto-4242/edit"]').should('be.visible');
+    cy.get('[data-loading-scene] a[href="/events/secondo-4243/edit"]').should('be.visible');
+    cy.location('pathname').should('eq', '/crea');
+  });
+
+  it('keeps manual publication on the animation after success', () => {
+    cy.get('[data-testid="autopublish-toggle"]').uncheck();
+    cy.intercept('POST', '/api/process-link', { body: { events: [event] } });
+    cy.intercept('POST', '/api/events/check-duplicates', { body: { duplicates: [null] } });
+    cy.intercept('POST', '/api/events', { statusCode: 201, body: { slug: 'concerto-4242' } }).as('manualPublish');
+    cy.get('input[type="url"]').type('https://example.com/event');
+    cy.contains('button', 'Estrai evento').click();
+    cy.get('[data-testid="publish-all-events-top"]').click();
+    cy.wait('@manualPublish');
+    cy.get('[data-loading-scene]').contains('a', 'Modifica evento').should('have.attr', 'href', '/events/concerto-4242/edit');
+    cy.location('pathname').should('eq', '/crea');
+  });
+
   it('confirms receipt while the worker is still processing and recovers after navigation', () => {
     cy.viewport(390, 844);
     let id: string;

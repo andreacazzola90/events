@@ -8,8 +8,8 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "browser"],
-  "background_color": "#f1eee7",
-  "theme_color": "#f1eee7",
+  "background_color": "#121212",
+  "theme_color": "#101010",
   "orientation": "portrait-primary",
   "icons": [
     {

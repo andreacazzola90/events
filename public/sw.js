@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eventscanner-v9';
+const CACHE_NAME = 'eventscanner-v10';
 const SHARE_CACHE_NAME = 'eventscanner-shared-files-v1';
 const SHARE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const STATIC_CACHE = [

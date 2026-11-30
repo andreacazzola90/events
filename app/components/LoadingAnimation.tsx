@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import RocketLaunchAnimation from './RocketLaunchAnimation';
 
 type LoadingPhase = 'generic' | 'scan-image' | 'scan-pdf' | 'scan-link' | 'shared-image' | 'saving' | 'received';
@@ -33,6 +34,7 @@ interface LoadingAnimationProps {
     phase?: LoadingPhase;
     compact?: boolean;
     className?: string;
+    actions?: ReactNode;
 }
 
 export default function LoadingAnimation({
@@ -40,6 +42,7 @@ export default function LoadingAnimation({
     phase = 'generic',
     compact = false,
     className = '',
+    actions,
 }: LoadingAnimationProps) {
     if (phase in SCAN_MESSAGES) {
         const scanPhase = phase as keyof typeof SCAN_MESSAGES;
@@ -50,6 +53,7 @@ export default function LoadingAnimation({
                 messageSequence={SCAN_MESSAGES[scanPhase](message)}
                 fullscreen
                 loadingPhase={phase}
+                actions={actions}
             />
         );
     }

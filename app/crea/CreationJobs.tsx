@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AUTOPILOT_STOP_MESSAGES, type AutopilotStopReason } from '../../lib/event-autopilot';
 
 const endpoint = '/api/event-creation-jobs';
@@ -9,7 +9,7 @@ const prefix = 'eventscanner:creation-job:';
 const lifetime = 30 * 24 * 60 * 60 * 1000;
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 type LocalJob = { id: string; secret: string; digest: string; createdAt: number; accepted?: boolean };
-type JobStatus = {
+export type JobStatus = {
   id: string;
   status: 'queued' | 'processing' | 'review' | 'failed' | 'published';
   canReview?: boolean;
@@ -80,11 +80,15 @@ const messages: Record<JobStatus['status'], string> = {
   published: 'Pubblicazione completata.',
 };
 
-export default function CreationJobs({ update, onReview }: { update: number; onReview: (file: File) => void }) {
+export default function CreationJobs({ update, onReview, onJobUpdate, onStatusUnavailable }: { update: number; onReview: (file: File) => void; onJobUpdate?: (job: JobStatus) => void; onStatusUnavailable?: (unavailable: boolean) => void }) {
   const [jobs, setJobs] = useState<JobStatus[]>([]);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState(false);
+  const onJobUpdateRef = useRef(onJobUpdate);
+  const onStatusUnavailableRef = useRef(onStatusUnavailable);
+  useEffect(() => { onJobUpdateRef.current = onJobUpdate; }, [onJobUpdate]);
+  useEffect(() => { onStatusUnavailableRef.current = onStatusUnavailable; }, [onStatusUnavailable]);
   useEffect(() => {
     const controller = new AbortController();
     const statuses = new Map<string, JobStatus>();
@@ -114,12 +118,15 @@ export default function CreationJobs({ update, onReview }: { update: number; onR
           else if (response.status === 404) {
             if (previous) statuses.delete(id);
             if (receipt && !receipt.accepted && Date.now() - receipt.createdAt < 60_000) unresolved = true;
+            else if (receipt?.accepted || ownerIds?.includes(id)) failed = true;
           } else failed = true;
         } catch { failed = true; }
       }));
       if (controller.signal.aborted) return;
       setJobs(ids.flatMap(id => statuses.get(id) ?? []));
+      statuses.forEach(job => onJobUpdateRef.current?.(job));
       setStatusUnavailable(failed);
+      onStatusUnavailableRef.current?.(failed);
       if (failed || unresolved || !ownerIds || [...statuses.values()].some(job => ['queued', 'processing'].includes(job.status))) {
         timer = setTimeout(poll, interval);
         interval = Math.min(20_000, interval + 1_000);

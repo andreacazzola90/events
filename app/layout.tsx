@@ -87,13 +87,13 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "EventScanner",
   },
 };
 
 export const viewport = {
-  themeColor: "#f1eee7",
+  themeColor: "#101010",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover" as const,

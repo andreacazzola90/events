@@ -5,7 +5,7 @@
 ### 1. 🏗️ Manifest PWA (`/public/manifest.json`)
 - ✅ Display: standalone (app nativa)
 - ✅ Icons: 192x192 e 512x512 generati
-- ✅ Theme color: #2563eb
+- ✅ Theme color: #101010; background della schermata di avvio: #121212
 - ✅ Shortcuts: Crea Evento, Mappa
 - ✅ Web Share Target API configurato
 - ✅ Orientation: portrait

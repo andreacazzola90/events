@@ -7,9 +7,9 @@ import { trackEvent } from '../lib/analytics';
 import LoadingAnimation from '../components/LoadingAnimation';
 import RocketLaunchAnimation from '../components/RocketLaunchAnimation';
 import PageHeading from '../components/PageHeading';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import ImageUploader from '../components/ImageUploader';
-import CreationJobs, { uploadCreationJob } from './CreationJobs';
+import CreationJobs, { uploadCreationJob, type JobStatus } from './CreationJobs';
 import { DuplicateMatch, EventData } from '../types/event';
 import EventDisplay from '../components/EventDisplay';
 import MultipleEventsEditor from '../components/MultipleEventsEditor';
@@ -67,7 +67,6 @@ const OPTIMISTIC_STATUS_LABELS: Record<OptimisticEventStatus, string> = {
 };
 
 export default function CreaEvento() {
-    const router = useRouter();
     const [events, setEvents] = useState<EventData[]>([]);
     const [optimisticEvents, setOptimisticEvents] = useState<OptimisticEvent[] | null>(null);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -79,7 +78,7 @@ export default function CreaEvento() {
     const [isPublishingAll, setIsPublishingAll] = useState(false);
     const publicationInFlight = useRef(false);
     const settledDrafts = useRef(new WeakSet<EventData>());
-    const savedBatch = useRef({ count: 0, firstSlug: null as string | null });
+    const savedBatch = useRef<{ count: number; slugs: string[] }>({ count: 0, slugs: [] });
     const linkRequest = useRef<AbortController | null>(null);
     const [duplicates, setDuplicates] = useState<(DuplicateMatch | null)[]>([]);
     const duplicateCheckId = useRef(0);
@@ -104,6 +103,9 @@ export default function CreaEvento() {
     const [autoPublish, setAutoPublish] = useState(true);
     const [jobsUpdate, setJobsUpdate] = useState(0);
     const [reviewFile, setReviewFile] = useState<File | null>(null);
+    const [activeJob, setActiveJob] = useState<{ id?: string; status: 'sending' | 'queued' | 'processing' } | null>(null);
+    const [jobStatusUnavailable, setJobStatusUnavailable] = useState(false);
+    const [completed, setCompleted] = useState<{ slugs: string[]; count: number } | null>(null);
     const autoPublishRef = useRef(true);
     const [autopilot, setAutopilot] = useState<AutopilotState | null>(null);
     const autopilotRun = useRef(0);
@@ -135,7 +137,7 @@ export default function CreaEvento() {
         : autopilot?.stage === 'ignite'
             ? [
                 'Sto pubblicando l’evento; il decollo partirà dopo la conferma.',
-                'Attendo la conferma del salvataggio: solo allora inizierà la navigazione.',
+                'Attendo la conferma del salvataggio: poi potrai scegliere cosa fare.',
             ]
             : undefined;
 
@@ -195,7 +197,7 @@ export default function CreaEvento() {
             resolve();
         };
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        // The liftoff lasts 0.9 s; the timer guarantees navigation even if animationend never fires.
+        // The timer also completes the transition if animationend never fires.
         timer = window.setTimeout(finish, reducedMotion ? 0 : 1000);
         launchDone.current = finish;
         setAutopilot({ run, stage: 'launch' });
@@ -256,7 +258,8 @@ export default function CreaEvento() {
         linkRequest.current?.abort();
         setLoadingLink(false);
         settledDrafts.current = new WeakSet();
-        savedBatch.current = { count: 0, firstSlug: null };
+        savedBatch.current = { count: 0, slugs: [] };
+        setCompleted(null);
         draftScanId.current++;
         imageCropId.current++;
         pendingImageCrop.current?.cancel();
@@ -335,7 +338,7 @@ export default function CreaEvento() {
 
         console.log(`[handleNewEvents] Processati ${eventsWithImage.length} eventi`);
         settledDrafts.current = new WeakSet();
-        savedBatch.current = { count: 0, firstSlug: null };
+        savedBatch.current = { count: 0, slugs: [] };
         setOptimisticEvents(null);
         setEvents(eventsWithImage);
         setImageUrl(newImageUrl);
@@ -412,7 +415,7 @@ export default function CreaEvento() {
             : event));
     };
 
-    const handleSaveAll = async (eventsToSave: EventData[], allDrafts = events, options: SaveOptions = {}): Promise<'navigated' | 'partial' | void> => {
+    const handleSaveAll = async (eventsToSave: EventData[], allDrafts = events, options: SaveOptions = {}): Promise<'completed' | 'partial' | void> => {
         if (publicationInFlight.current) return;
         // A manual publish supersedes a paused autopilot and its stale reason.
         if (!options.onConfirmed) cancelAutopilot();
@@ -493,9 +496,7 @@ export default function CreaEvento() {
                         settledDrafts.current.add(draft);
                         savedBatch.current.count += 1;
                         updateOptimisticStatus(eventIndex, 'created');
-                        if (!savedBatch.current.firstSlug && savedEvent?.slug) {
-                            savedBatch.current.firstSlug = savedEvent.slug;
-                        }
+                        if (savedEvent?.slug) savedBatch.current.slugs.push(savedEvent.slug);
                         trackEventCreate(savedEvent);
                         trackEvent('event_create', 'Events', eventData.title);
                     } else {
@@ -533,9 +534,7 @@ export default function CreaEvento() {
                         settledDrafts.current.add(draft);
                         savedBatch.current.count += 1;
                         updateOptimisticStatus(eventIndex, 'created');
-                        if (!savedBatch.current.firstSlug && savedEvent?.slug) {
-                            savedBatch.current.firstSlug = savedEvent.slug;
-                        }
+                        if (savedEvent?.slug) savedBatch.current.slugs.push(savedEvent.slug);
                         trackEventCreate(savedEvent);
                         trackEvent('event_create', 'Events', eventData.title);
                     }
@@ -573,7 +572,7 @@ export default function CreaEvento() {
                 checkDuplicates(remaining);
                 return 'partial';
             }
-            const { count: successfulSaves, firstSlug: firstSavedSlug } = savedBatch.current;
+            const { count: successfulSaves, slugs } = savedBatch.current;
             if (successfulSaves === 0) {
                 throw new Error('Nessun nuovo evento è stato creato: gli eventi risultano già presenti.');
             }
@@ -589,18 +588,10 @@ export default function CreaEvento() {
             }
             await options.onConfirmed?.();
             // The user left /crea meanwhile: the event is saved, don't pull them back.
-            if (!mounted.current) return 'navigated';
-
-            // Reset state after successful save
-            publicationInFlight.current = false;
-            resetEvents();
-            // Redirect to event detail when exactly one event was created
-            if (successfulSaves === 1 && firstSavedSlug) {
-                router.push(`/events/${firstSavedSlug}`);
-            } else {
-                router.push('/');
-            }
-            return 'navigated';
+            if (!mounted.current) return 'completed';
+            setCompleted({ slugs: [...slugs], count: successfulSaves });
+            cancelAutopilot();
+            return 'completed';
         } catch (error) {
             console.error('Error saving events:', error);
             setError(error instanceof Error ? error.message : 'Errore durante la pubblicazione degli eventi');
@@ -658,7 +649,7 @@ export default function CreaEvento() {
         setAutopilot({ run, stage: 'ignite' });
         void handleSaveAllRef.current(events, events, { onConfirmed: () => playLaunch(run) })
             .then(outcome => {
-                if (autopilotRun.current === run && outcome !== 'navigated') {
+                if (autopilotRun.current === run && outcome !== 'completed') {
                     setAutopilot({ run, stage: 'stopped', reason: 'Alcuni eventi richiedono la tua revisione.' });
                 }
             })
@@ -731,7 +722,7 @@ export default function CreaEvento() {
                 }));
                 setEvents(normalized);
                 settledDrafts.current = new WeakSet();
-                savedBatch.current = { count: 0, firstSlug: null };
+                savedBatch.current = { count: 0, slugs: [] };
                 setOptimisticEvents(null);
                 setImageUrl(pdfPreviewUrl || data.imageUrl || null);
                 if (data.debug?.scanStatus === 'partial' && data.debug?.scanCounts) {
@@ -805,6 +796,39 @@ export default function CreaEvento() {
     const optimisticCards: OptimisticEvent[] | null = optimisticEvents
         ?? (autopilotActive ? events.map(event => ({ event, status: 'ready' as const })) : null);
 
+    const creationActions = (result: { slugs: string[]; count: number } | null = null, review?: () => void, warnOnLeave = false) => (
+        <>
+            <span className="rocket-home-actions">
+                <Link href="/">← Torna alla home page</Link>
+                {warnOnLeave && <small>Lasciando la pagina, l’elaborazione potrebbe interrompersi.</small>}
+            </span>
+            <span className="rocket-edit-actions">
+                {result?.slugs.map((slug, index) => (
+                    <Link key={slug} href={`/events/${slug}/edit`}>
+                        {result.count === 1 ? 'Modifica evento' : `Modifica evento ${index + 1}`}
+                    </Link>
+                ))}
+                {(!result || result.slugs.length < result.count) && (
+                    <span>{result ? 'Modifica non disponibile per gli eventi senza indirizzo' : 'Modifica disponibile dopo la pubblicazione'}</span>
+                )}
+                {review && <button type="button" data-testid="autopilot-review" onClick={review}>Rivedi prima di pubblicare</button>}
+            </span>
+        </>
+    );
+
+    const handleJobUpdate = (job: JobStatus) => {
+        if (!activeJob?.id || job.id !== activeJob.id) return;
+        if (job.status === 'published') {
+            const published = job.events?.filter(event => event.status === 'published') ?? [];
+            setCompleted({ slugs: published.flatMap(event => event.slug ? [event.slug] : []), count: Math.max(1, published.length) });
+            setActiveJob(null);
+        } else if (job.status === 'review' || job.status === 'failed') {
+            setActiveJob(null);
+        } else if (job.status !== activeJob.status) {
+            setActiveJob({ id: job.id, status: job.status });
+        }
+    };
+
     return (
         <>
             {/* Shared Image Handler with Suspense */}
@@ -870,7 +894,7 @@ export default function CreaEvento() {
                             <div className="create-methods-grid grid md:grid-cols-2 gap-8">
                                 {processingSharedImage && (
                                     <div className="md:col-span-2 surface-panel p-6 md:p-8 animate-fadeInUp">
-                                        <LoadingAnimation message="Scansione immagine condivisa in corso" phase="shared-image" />
+                                        <LoadingAnimation message="Scansione immagine condivisa in corso" phase="shared-image" actions={creationActions(null, undefined, true)} />
                                     </div>
                                 )}
 
@@ -885,13 +909,19 @@ export default function CreaEvento() {
                                     <ImageUploader
                                         onStart={beginDraftScan}
                                         onProcessed={handleNewEvents}
+                                        scanActions={creationActions(null, undefined, true)}
                                         onBackgroundUpload={autoPublish ? async file => {
                                             setError(null);
+                                            setActiveJob({ status: 'sending' });
                                             try {
                                                 const receipt = await uploadCreationJob(file);
+                                                if (mounted.current) setActiveJob({ id: receipt.id, status: 'queued' });
                                                 if (mounted.current && ['queued', 'processing'].includes(receipt.status)) {
                                                     toast.success('File ricevuto, evento in elaborazione. Puoi lasciare questa pagina.');
                                                 }
+                                            } catch (uploadError) {
+                                                if (mounted.current) setActiveJob(null);
+                                                throw uploadError;
                                             } finally {
                                                 if (mounted.current) setJobsUpdate(value => value + 1);
                                             }
@@ -914,7 +944,7 @@ export default function CreaEvento() {
 
                                     <form onSubmit={handleLinkSubmit} className="space-y-4">
                                         {loadingLink ? (
-                                            <LoadingAnimation message="Scansione pagina web in corso" phase="scan-link" />
+                                            <LoadingAnimation message="Scansione pagina web in corso" phase="scan-link" actions={creationActions(null, undefined, true)} />
                                         ) : (
                                             <>
                                                 <input
@@ -953,7 +983,7 @@ export default function CreaEvento() {
                             </div>
                         )}
 
-                        <CreationJobs update={jobsUpdate} onReview={file => {
+                        <CreationJobs update={jobsUpdate} onJobUpdate={handleJobUpdate} onStatusUnavailable={setJobStatusUnavailable} onReview={file => {
                             resetEvents();
                             handleAutoPublishChange(false);
                             setReviewFile(file);
@@ -961,19 +991,11 @@ export default function CreaEvento() {
 
                         {autopilot && autopilotActive && (
                             <section className="create-autopilot-panel p-6 md:p-8 animate-fadeInUp" data-testid="autopilot-panel" aria-label="Pubblicazione automatica">
-                                <RocketLaunchAnimation stage={autopilot.stage} messageSequence={autopilotMessages} onLaunchEnd={() => launchDone.current?.()} />
-                                {autopilot.stage === 'position' && (
-                                    <div className="mt-4 flex justify-center">
-                                        <button
-                                            type="button"
-                                            data-testid="autopilot-review"
-                                            onClick={() => setAutopilot({ run: autopilot.run, stage: 'stopped', reason: AUTOPILOT_STOP_MESSAGES['user-stopped'] })}
-                                            className="inline-flex min-h-11 items-center justify-center border border-[var(--line)] px-4 py-2 text-sm font-bold text-[var(--foreground)] transition-colors hover:border-[#d65a38]"
-                                        >
-                                            Rivedi prima di pubblicare
-                                        </button>
-                                    </div>
-                                )}
+                                <RocketLaunchAnimation fullscreen stage={autopilot.stage}
+                                    actions={creationActions(null, autopilot.stage === 'position'
+                                        ? () => setAutopilot({ run: autopilot.run, stage: 'stopped', reason: AUTOPILOT_STOP_MESSAGES['user-stopped'] })
+                                        : undefined, true)}
+                                    messageSequence={autopilotMessages} onLaunchEnd={() => launchDone.current?.()} />
                             </section>
                         )}
 
@@ -1099,6 +1121,21 @@ export default function CreaEvento() {
                     </div>
                 </div>
             </main>
+            {activeJob && (
+                <RocketLaunchAnimation
+                    fullscreen
+                    stage="build"
+                    actions={creationActions(null, undefined, activeJob.status === 'sending')}
+                    message={activeJob.status === 'sending'
+                        ? 'Sto inviando la locandina. Attendi la conferma prima di lasciare la pagina.'
+                        : jobStatusUnavailable
+                            ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco; il tuo invio è stato ricevuto.'
+                            : 'File ricevuto, evento in elaborazione. Puoi lasciare questa pagina.'}
+                />
+            )}
+            {completed && (
+                <RocketLaunchAnimation fullscreen stage="launch" message="Pubblicazione completata. Scegli cosa fare." actions={creationActions(completed)} />
+            )}
         </>
     );
 }

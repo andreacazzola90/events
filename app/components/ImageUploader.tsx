@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef, type ReactNode } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { EventData } from '@/types/event';
 import LoadingAnimation from './LoadingAnimation';
@@ -15,9 +15,10 @@ interface ImageUploaderProps {
     onStart?: () => DraftImageScan;
     onBackgroundUpload?: (file: File) => Promise<void>;
     reviewFile?: File | null;
+    scanActions?: ReactNode;
 }
 
-export default function ImageUploader({ onProcessed, onError, onStart, onBackgroundUpload, reviewFile }: ImageUploaderProps) {
+export default function ImageUploader({ onProcessed, onError, onStart, onBackgroundUpload, reviewFile, scanActions }: ImageUploaderProps) {
     const [isProcessing, setIsProcessing] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const sending = useRef(false);
@@ -305,7 +306,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onBackgro
                     {isSending ? (
                         <RocketLaunchAnimation compact stage="build" message="Sto inviando la locandina…" />
                     ) : isProcessing ? (
-                        <LoadingAnimation message={processingMessage} phase={processingPhase} />
+                        <LoadingAnimation message={processingMessage} phase={processingPhase} actions={scanActions} />
                     ) : (
                         <>
                             <div className="image-upload-symbol" aria-hidden="true">＋</div>

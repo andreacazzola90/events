@@ -75,7 +75,9 @@ Su Android (long-press sull'icona):
 
 ### Manifest PWA
 - Display: standalone (nasconde barra browser)
-- Theme color: #2563eb (blu)
+- Theme color: #101010 (scuro, coordinato con la barra di navigazione)
+- Background color: #121212 (scuro, per la schermata di avvio)
+- Su iOS installato, la barra di stato è traslucida e usa lo sfondo scuro dell'intestazione; l'aspetto dipende dalla versione del sistema
 - Orientamento: portrait (consigliato)
 - Icons: 192x192 e 512x512 (maskable)
 

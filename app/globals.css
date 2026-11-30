@@ -2143,6 +2143,63 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
   overscroll-behavior: contain;
 }
 
+.rocket-scene-actions {
+  position: absolute;
+  z-index: 5;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rocket-scene-actions a,
+.rocket-scene-actions span,
+.rocket-scene-actions button {
+  padding: 10px 12px;
+  background: #fffaf1;
+  color: #1d1d1b;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.rocket-scene-actions button {
+  cursor: pointer;
+}
+
+.rocket-scene-actions span {
+  opacity: 0.8;
+}
+
+.rocket-scene-actions .rocket-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  opacity: 1;
+}
+
+.rocket-scene-actions .rocket-home-actions {
+  display: flex;
+  max-width: 45%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  opacity: 1;
+}
+
+.rocket-home-actions small {
+  padding: 5px 8px;
+  background: #fffaf1;
+  color: #1d1d1b;
+}
+
 html:has(.rocket-scene-overlay),
 body:has(.rocket-scene-overlay) {
   overflow: hidden !important;

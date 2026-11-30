@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import { ROCKET_STAGE_LABELS, type RocketStage } from '../../lib/event-autopilot';
@@ -33,6 +33,7 @@ interface RocketLaunchAnimationProps {
     fullscreen?: boolean;
     loadingPhase?: string;
     onLaunchEnd?: () => void;
+    actions?: ReactNode;
 }
 
 const subscribeToMount = () => () => {};
@@ -76,6 +77,7 @@ export default function RocketLaunchAnimation({
     fullscreen = false,
     loadingPhase,
     onLaunchEnd,
+    actions,
 }: RocketLaunchAnimationProps) {
     const mounted = useSyncExternalStore(subscribeToMount, getClientSnapshot, getServerSnapshot);
     const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotion, () => false);
@@ -259,6 +261,7 @@ export default function RocketLaunchAnimation({
             onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
             onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
         >
+            {actions && <nav className="rocket-scene-actions" aria-label="Azioni creazione evento">{actions}</nav>}
             {scene}
         </div>,
         document.body,

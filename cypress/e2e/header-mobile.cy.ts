@@ -6,6 +6,24 @@ describe('Mobile header', () => {
     cy.intercept('GET', '/api/favorites', []);
   });
 
+  it('uses the dark app theme for browser and installed-app chrome', () => {
+    cy.viewport(390, 844);
+    cy.visit('/');
+    cy.get('meta[name="theme-color"]').should('have.attr', 'content', '#101010');
+    cy.get('meta[name="apple-mobile-web-app-status-bar-style"]')
+      .should('have.attr', 'content', 'black-translucent');
+    cy.request('/manifest.json').its('body').should('include', {
+      theme_color: '#101010',
+      background_color: '#121212',
+      display: 'standalone',
+    });
+
+    cy.get('button[aria-label="Apri menu"]').click();
+    cy.get('#mobile-navigation-menu a[href="/eventi"]').click();
+    cy.location('pathname').should('equal', '/eventi');
+    cy.get('meta[name="theme-color"]').should('have.attr', 'content', '#101010');
+  });
+
   it('centers the brand and keeps secondary controls in the left menu', () => {
     cy.viewport(390, 844);
     cy.visit('/crea', { failOnStatusCode: false });

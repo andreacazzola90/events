@@ -132,7 +132,8 @@ export default function UiUxPage() {
         <RuleSection number="05" title="Motion e accessibilità">
           <ul className="m-0 list-none space-y-3 p-0">
             <li>Preferisci transizioni brevi e feedback leggibile; gli hover possono sollevare leggermente le card, senza spostare il layout.</li>
-            <li>Per le attese usa <code>LoadingAnimation</code> con un messaggio contestuale e un annuncio <code>role="status"</code>; le scansioni mantengono animazione e messaggi dedicati.</li>
+            <li>Per le attese usa <code>LoadingAnimation</code> con un messaggio contestuale e un annuncio <code>role="status"</code>. Nella creazione, il viaggio 3D e la sua narrazione sono decorativi: lo stato separato descrive soltanto l’elaborazione effettiva, senza percentuali o tempi inventati.</li>
+            <li>Il viaggio si adatta a mobile e movimento ridotto; se WebGL non è disponibile, l’illustrazione alternativa e lo stato restano visibili. Le attese compatte e la revisione rimangono sintetiche.</li>
             <li>Rispetta <code>prefers-reduced-motion</code>: gli indicatori diventano statici e le animazioni decorative si fermano.</li>
             <li>Ogni link e controllo da tastiera mostra un focus visibile terracotta di 2 px con offset.</li>
             <li>Su mobile, impila le colonne, lascia respirare i controlli e verifica che nessun testo causi overflow orizzontale.</li>

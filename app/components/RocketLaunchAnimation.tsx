@@ -1,8 +1,29 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent } from 'react';
 import { createPortal } from 'react-dom';
+import dynamic from 'next/dynamic';
 import { ROCKET_STAGE_LABELS, type RocketStage } from '../../lib/event-autopilot';
+import type { EventCreationJourneyProps } from './EventCreationJourney';
+
+function JourneyLoadFallback({ onRendererState }: EventCreationJourneyProps) {
+    useEffect(() => onRendererState('2d'), [onRendererState]);
+    return null;
+}
+
+const EventCreationJourney = dynamic<EventCreationJourneyProps>(() => import('./EventCreationJourney').catch(error => {
+    console.warn('Event creation journey: unable to load the 3D module; using SVG.', error);
+    return { default: JourneyLoadFallback };
+}), { ssr: false });
+
+const journeyScenes = [
+    { name: 'workshop', shots: ['wide', 'close'], lines: ['Chiave in alto! Il robot saluta l’officina: oggi si lavora in grande.', 'Toc toc sul razzo: il robot dà qualche colpetto con la chiave. Niente ammaccature!'] },
+    { name: 'canyon', shots: ['wide', 'overhead'], lines: ['Passetti nel canyon: il robot fa da guida. Il razzo, per ora, parcheggia.', 'Giro di ricognizione intorno al razzo: il robot controlla anche il lato B.'] },
+    { name: 'forest', shots: ['wide', 'close'], lines: ['Il robot passeggia tra gli alberi con la sua lanterna. Lucciole, fate strada!', 'Lanterna in alto: il robot illumina le lucciole. Gara di luminosità!'] },
+    { name: 'ocean', shots: ['wide', 'overhead'], lines: ['Surf spaziale! Robot e razzo scivolano sopra il mare senza bagnarsi i piedi.', 'Il robot indica un’isoletta dalla sua pedana. Sosta gelato? Magari!'] },
+    { name: 'city', shots: ['wide', 'close'], lines: ['Taxi per le stelle: robot e razzo sfilano tra i palazzi illuminati.', 'Il robot preme il pulsante: le finestre lampeggiano. Discoteca intergalattica!'] },
+    { name: 'space', shots: ['wide', 'overhead'], lines: ['Il robot indica il pianeta con gli anelli: qualcuno ha ordinato una ciambella?', 'Giro sulla pedana e saluto alle stelle. Il robot si sente già una celebrità.'] },
+] as const;
 
 interface RocketLaunchAnimationProps {
     stage: RocketStage;
@@ -66,18 +87,27 @@ export default function RocketLaunchAnimation({
     }, [message, messageSequenceKey, stage]);
     const [messageIndex, setMessageIndex] = useState(0);
     const [sceneBeat, setSceneBeat] = useState(0);
+    const [rendererState, setRendererState] = useState<'loading' | '3d' | '2d'>('loading');
+    const handleRendererState = useCallback((state: 'loading' | '3d' | '2d') => setRendererState(state), []);
 
     useEffect(() => setMessageIndex(0), [messages]);
 
     const waiting = !compact && stage !== 'launch' && stage !== 'stopped';
     useEffect(() => {
-        if (!waiting || reducedMotion) return;
+        if (!waiting) return;
         const interval = window.setInterval(() => {
-            setSceneBeat(beat => (beat + 1) % 3);
             setMessageIndex(index => (index + 1) % messages.length);
         }, 3000);
         return () => window.clearInterval(interval);
-    }, [loadingPhase, messages.length, reducedMotion, stage, waiting]);
+    }, [messages.length, waiting]);
+
+    useEffect(() => {
+        if (!waiting || reducedMotion) return;
+        const interval = window.setInterval(() => {
+            if (!document.hidden) setSceneBeat(beat => (beat + 1) % 12);
+        }, 4000);
+        return () => window.clearInterval(interval);
+    }, [reducedMotion, waiting]);
 
     useEffect(() => {
         const overlay = overlayRef.current;
@@ -122,17 +152,35 @@ export default function RocketLaunchAnimation({
         if (stage === 'launch' && event.animationName === 'rocket-liftoff') onLaunchEnd?.();
     };
 
+    const journey = journeyScenes[Math.floor(sceneBeat / 2)];
+    const shotIndex = sceneBeat % 2;
+    const showJourney = !compact && stage !== 'stopped';
+    const animationState = showJourney ? rendererState : '2d';
+    const fallbackNarration = reducedMotion ? 'Un piccolo meccanico e il suo razzo: una cartolina sulla rampa.'
+        : stage === 'launch' ? 'Il razzo lascia la rampa: il piccolo meccanico saluta!'
+        : stage === 'ignite' ? 'Una fiammella sotto il razzo: il piccolo meccanico ha acceso la miccia.'
+        : stage === 'position' ? 'Il piccolo meccanico spinge il razzo sulla rampa. Forza, un passetto alla volta!'
+        : 'Chiave alla mano, il piccolo meccanico lavora al suo razzo. Toc toc!';
     const scene = (
         <div
-            className={`rocket-scene${compact ? ' rocket-scene-compact' : ''}${fullscreen ? ' rocket-scene-fullscreen' : ''}`}
-            role="status"
-            aria-live="polite"
+            className={`rocket-scene${compact ? ' rocket-scene-compact' : ''}${fullscreen ? ' rocket-scene-fullscreen' : ''}${showJourney ? ' rocket-scene-journey' : ''}`}
             data-rocket-stage={stage}
             data-loading-phase={loadingPhase}
-            data-event-animation="2d"
+            data-event-animation={animationState}
             data-reduced-motion={String(reducedMotion)}
             data-scene-beat={sceneBeat}
+            data-journey-scene={journey.name}
+            data-journey-shot={journey.shots[shotIndex]}
         >
+            {showJourney && (
+                <EventCreationJourney
+                    scene={journey.name}
+                    shot={journey.shots[shotIndex]}
+                    stage={stage}
+                    reducedMotion={reducedMotion}
+                    onRendererState={handleRendererState}
+                />
+            )}
             <svg className="rocket-scene-art" viewBox="0 0 260 170" aria-hidden="true" focusable="false">
                 <g className="rocket-scene-details">
                     <circle data-scene-detail="0" cx="38" cy="48" r="3" />
@@ -188,7 +236,13 @@ export default function RocketLaunchAnimation({
                     <text className="rocket-kid-thought" x="96" y="78">?</text>
                 </g>
             </svg>
-            <p className="rocket-scene-message">{messages[messageIndex] ?? message ?? ROCKET_STAGE_LABELS[stage]}</p>
+            {showJourney && <p className="journey-narration" aria-hidden="true">{animationState !== '3d'
+                ? fallbackNarration
+                : reducedMotion ? 'Robot e razzo in posa: una cartolina con grandi sogni.'
+                : stage === 'launch' ? 'Il razzo decolla: buon viaggio, piccolo esploratore!'
+                : journey.lines[shotIndex]}</p>}
+            {showJourney && animationState === '2d' && <p className="journey-fallback-note">Animazione 3D non disponibile: continuiamo con l’illustrazione.</p>}
+            <p className="rocket-scene-message journey-status" role="status" aria-live="polite" aria-atomic="true">{messages[messageIndex] ?? message ?? ROCKET_STAGE_LABELS[stage]}</p>
         </div>
     );
 

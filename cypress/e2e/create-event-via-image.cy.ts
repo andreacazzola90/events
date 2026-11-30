@@ -587,17 +587,18 @@ describe('Parallel event cover', () => {
       cy.get('[data-loading-scene]').should('be.visible').and('contain', 'Scansione pagina web in corso');
       cy.get('[data-loading-scene] [data-event-animation="2d"]').should('have.attr', 'data-rocket-stage', 'build')
         .and('have.attr', 'data-reduced-motion', String(reduced));
-      cy.get('[data-loading-scene] svg.rocket-scene-art').should('be.visible');
+      cy.get('[data-loading-scene] svg.journey-illustration').should('be.visible');
       cy.get('[data-loading-scene] canvas').should('not.exist');
-      cy.get('[data-loading-scene] [data-event-animation="2d"]').then(scene => {
-        const backgroundAnimation = getComputedStyle(scene[0], '::before').animationName;
-        expect(backgroundAnimation).to.eq(reduced ? 'none' : 'rocket-sky-drift');
+      cy.get('[data-loading-scene] .journey-part-float').then(parts => {
+        expect(getComputedStyle(parts[0]).animationName).to.eq(reduced ? 'none' : 'journey-parts');
       });
-      cy.get('[data-loading-scene] .rocket-kid-head').then(head => {
-        expect(getComputedStyle(head[0]).animationName).to.eq(reduced ? 'none' : 'rocket-kid-nod');
-      });
-      cy.get('[data-loading-scene] .rocket-kid-arm-back').then(arm => {
-        expect(getComputedStyle(arm[0]).animationName).to.eq(reduced ? 'none' : 'rocket-kid-balance');
+      cy.get('[data-loading-scene] .journey-narration').should('be.visible')
+        .and(narration => {
+          const expected = Math.max(7000, Math.ceil(Array.from(narration.text()).length / 12 * 1000));
+          expect(Number(narration.attr('data-narration-duration'))).to.eq(expected);
+        });
+      cy.get('[data-loading-scene] [role="status"]').should(status => {
+        expect(Number(status.attr('data-message-duration'))).to.be.at.least(7000);
       });
       cy.document().then(document => expect(document.documentElement.scrollWidth).to.be.at.most(width));
       cy.get('[data-loading-scene]').then(status => {
@@ -821,13 +822,12 @@ describe('Event creation autopilot', () => {
     cy.intercept('GET', '/api/events/4242', { body: { ...event, id: 4242, createdById: 1, media: [] } }).as('editEvent');
     cy.get('input[type="file"]').first().selectFile('cypress/fixtures/event-poster.png', { force: true });
     cy.get('[data-loading-scene]').should('contain', 'File ricevuto');
-    cy.get('[data-loading-scene]').contains('a', 'Torna alla home page').should('have.attr', 'href', '/');
+    cy.get('[data-loading-scene] a').should('have.length', 1).and('have.attr', 'href', '/');
     cy.get('[data-loading-scene]').contains('Modifica disponibile dopo la pubblicazione');
     cy.then(() => { published = true; });
-    cy.get('[data-loading-scene]').contains('a', 'Modifica evento', { timeout: 15000 })
-      .should('have.attr', 'href', '/events/concerto-4242/edit');
+    cy.get('[data-loading-scene]').contains('button', 'Modifica evento', { timeout: 15000 }).should('be.visible');
     cy.location('pathname').should('eq', '/crea');
-    cy.contains('a', 'Modifica evento').click();
+    cy.get('[data-loading-scene]').contains('button', 'Modifica evento').click();
     cy.wait('@editEvent');
     cy.get('input[name="title"]').should('have.value', event.title);
     cy.get('input[name="date"]').should('have.value', '2026-12-01');
@@ -840,13 +840,14 @@ describe('Event creation autopilot', () => {
     cy.intercept('POST', '/api/events', { delay: 500, statusCode: 201, body: { id: 4242, slug: 'concerto-4242' } }).as('publishLink');
     cy.get('input[type="url"]').type('https://example.com/event');
     cy.contains('button', 'Estrai evento').click();
-    cy.get('[data-loading-scene]').contains('a', 'Torna alla home page').should('have.attr', 'href', '/');
+    cy.get('[data-loading-scene] a').should('have.length', 1).and('have.attr', 'href', '/');
     cy.wait('@publishLink');
-    cy.get('[data-loading-scene]').contains('a', 'Modifica evento').should('have.attr', 'href', '/events/concerto-4242/edit');
+    cy.get('[data-loading-scene] a').should('have.length', 1).and('have.attr', 'href', '/');
+    cy.get('[data-loading-scene] button').contains('Modifica evento').should('be.visible');
     cy.location('pathname').should('eq', '/crea');
   });
 
-  it('offers an edit link for every published event without redirecting', () => {
+  it('offers edit buttons for every published event and keeps only the homepage link', () => {
     cy.intercept('POST', '/api/process-link', { body: { events: [event, { ...event, title: 'Secondo concerto', time: '21:00' }] } });
     cy.intercept('POST', '/api/events/check-duplicates', { body: { duplicates: [null, null] } });
     cy.intercept('POST', '/api/events', request => {
@@ -854,8 +855,9 @@ describe('Event creation autopilot', () => {
     });
     cy.get('input[type="url"]').type('https://example.com/program');
     cy.contains('button', 'Estrai evento').click();
-    cy.get('[data-loading-scene] a[href="/events/concerto-4242/edit"]').should('be.visible');
-    cy.get('[data-loading-scene] a[href="/events/secondo-4243/edit"]').should('be.visible');
+    cy.get('[data-loading-scene] a').should('have.length', 1).and('have.attr', 'href', '/');
+    cy.get('[data-loading-scene] button').contains('Modifica evento 1').should('be.visible');
+    cy.get('[data-loading-scene] button').contains('Modifica evento 2').should('be.visible');
     cy.location('pathname').should('eq', '/crea');
   });
 
@@ -868,7 +870,8 @@ describe('Event creation autopilot', () => {
     cy.contains('button', 'Estrai evento').click();
     cy.get('[data-testid="publish-all-events-top"]').click();
     cy.wait('@manualPublish');
-    cy.get('[data-loading-scene]').contains('a', 'Modifica evento').should('have.attr', 'href', '/events/concerto-4242/edit');
+    cy.get('[data-loading-scene] a').should('have.length', 1).and('have.attr', 'href', '/');
+    cy.get('[data-loading-scene] button').contains('Modifica evento').should('be.visible');
     cy.location('pathname').should('eq', '/crea');
   });
 

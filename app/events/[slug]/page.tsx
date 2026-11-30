@@ -277,7 +277,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                                                 <a
                                                     href={event.sourceUrl}
                                                     target="_blank"
-                                                    rel="noopener noreferrer"
+                                                    rel="noopener noreferrer nofollow"
                                                     className="underline underline-offset-4 text-base break-all flex-1"
                                                 >
                                                     {event.sourceUrl}

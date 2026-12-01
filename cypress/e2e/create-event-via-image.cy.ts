@@ -588,6 +588,9 @@ describe('Parallel event cover', () => {
       cy.get('[data-loading-scene] .rocket-scene-journey').should('have.attr', 'data-rocket-stage', 'build')
         .and('have.attr', 'data-reduced-motion', String(reduced))
         .and(root => {
+          if (Cypress.browser.name === 'chrome') {
+            expect(root.attr('data-event-animation')).to.eq('3d');
+          }
           if (root.attr('data-event-animation') === '3d') {
             expect(root.find('canvas.journey-canvas')).to.have.attr('data-stage', 'build');
             expect(root.find('canvas.journey-canvas')).to.have.attr('data-reduced-motion', String(reduced));

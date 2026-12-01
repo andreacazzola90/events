@@ -73,6 +73,7 @@ export default function CreaEvento() {
     const [originalImageUrl, setOriginalImageUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [processingSharedImage, setProcessingSharedImage] = useState(false);
+    const [imageScanPhase, setImageScanPhase] = useState<'scan-image' | 'scan-pdf' | null>(null);
     const [linkUrl, setLinkUrl] = useState('');
     const [loadingLink, setLoadingLink] = useState(false);
     const [isPublishingAll, setIsPublishingAll] = useState(false);
@@ -99,6 +100,16 @@ export default function CreaEvento() {
         setPosterSectionsPending(false);
     };
     const imageProcessing = imageCropStatus === 'processing' || posterSectionsPending;
+    const creationLoadingPhase = loadingLink ? 'scan-link' : imageScanPhase ?? (processingSharedImage ? 'shared-image' : 'generic');
+    const creationLoadingMessage = loadingLink
+        ? 'Scansione pagina web in corso'
+        : imageScanPhase === 'scan-image'
+            ? 'Scansione immagine in corso'
+            : imageScanPhase === 'scan-pdf'
+                ? 'Scansione PDF in corso'
+                : processingSharedImage
+                    ? 'Scansione immagine condivisa in corso'
+                    : undefined;
     const draftScanId = useRef(0);
     const [autoPublish, setAutoPublish] = useState(true);
     const [jobsUpdate, setJobsUpdate] = useState(0);
@@ -877,12 +888,6 @@ export default function CreaEvento() {
                         )}
                         {events.length === 0 && (
                             <div className="create-methods-grid grid md:grid-cols-2 gap-8">
-                                {processingSharedImage && (
-                                    <div className="md:col-span-2 surface-panel p-6 md:p-8 animate-fadeInUp">
-                                        <LoadingAnimation message="Scansione immagine condivisa in corso" phase="shared-image" actions={creationActions(null, undefined, true)} />
-                                    </div>
-                                )}
-
                                 {/* Image Upload Method - First on Mobile */}
                                 <div className="surface-panel create-method-card p-6 md:p-8 order-1 md:order-2">
                                     <div className="create-method-intro mb-6 border-b border-black/10 pb-5">
@@ -894,7 +899,7 @@ export default function CreaEvento() {
                                     <ImageUploader
                                         onStart={beginDraftScan}
                                         onProcessed={handleNewEvents}
-                                        scanActions={creationActions(null, undefined, true)}
+                                        onProcessingChange={setImageScanPhase}
                                         onBackgroundUpload={autoPublish ? async file => {
                                             setError(null);
                                             setActiveJob({ status: 'sending' });
@@ -1096,10 +1101,10 @@ export default function CreaEvento() {
                     </div>
                 </div>
             </main>
-            {(loadingLink || autopilotActive || completed) && !activeJob && (
+            {(loadingLink || imageScanPhase || processingSharedImage || autopilotActive || completed) && !activeJob && (
                 <LoadingAnimation
-                    phase={loadingLink ? 'scan-link' : 'generic'}
-                    message={loadingLink ? 'Scansione pagina web in corso' : undefined}
+                    phase={creationLoadingPhase}
+                    message={creationLoadingMessage}
                     stage={autopilot?.stage ?? (completed ? 'launch' : 'build')}
                     messageSequence={autopilotActive ? autopilotMessages : undefined}
                     actions={completed

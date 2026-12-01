@@ -13,7 +13,7 @@ export default defineConfig({
     baseUrl: 'http://localhost:3000',
     setupNodeEvents(on) {
       on('before:browser:launch', (browser, launchOptions) => {
-        if (browser.family === 'chromium') {
+        if (browser.family === 'chromium' && browser.name === 'chrome') {
           launchOptions.args = launchOptions.args.filter(argument => argument !== '--disable-gpu');
           launchOptions.args.push('--enable-webgl', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
         }

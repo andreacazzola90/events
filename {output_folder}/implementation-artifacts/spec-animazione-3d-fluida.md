@@ -2,7 +2,7 @@
 title: 'Animazione 3D fluida del viaggio di creazione evento'
 type: 'feature'
 created: '2026-12-01'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: '9f41253488a9c4634eebf67bac4d9e0f8c6dbbca'
 context: []
 ---
@@ -49,11 +49,11 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `app/components/EventCreationJourney3D.tsx` -- modellare con geometrie e materiali originali garage, bambino, razzo, fabbrica, motore, isola e rampa; animare una traiettoria di camera continua.
-- [ ] `app/components/EventCreationJourney.tsx` -- conservare il rendering SVG come fallback quando WebGL non è disponibile o il contesto viene perso.
-- [ ] `app/components/RocketLaunchAnimation.tsx` -- collegare rendering, transizioni fluide e coda narrativa alle fasi reali; attivare fallback e cleanup WebGL senza ritardi backend.
-- [ ] `app/components/LoadingAnimation.tsx`, `app/crea/page.tsx`, `app/globals.css` -- preservare il montaggio continuo tra scansione e autopilota, l’overlay sotto il menu, il layout e la modalità movimento ridotto.
-- [ ] `cypress/e2e/create-event-via-link.cy.ts`, `cypress/e2e/create-event-via-image.cy.ts` -- verificare ordine, permanenza misurata delle didascalie, decollo confermato, disponibilità immediata delle azioni e fallback.
+- [x] `app/components/EventCreationJourney3D.tsx` -- modellare con geometrie e materiali originali garage, bambino, razzo, fabbrica, motore, isola e rampa; animare una traiettoria di camera continua.
+- [x] `app/components/EventCreationJourney.tsx` -- conservare il rendering SVG come fallback quando WebGL non è disponibile o il contesto viene perso.
+- [x] `app/components/RocketLaunchAnimation.tsx` -- collegare rendering, transizioni fluide e coda narrativa alle fasi reali; attivare fallback e cleanup WebGL senza ritardi backend.
+- [x] `app/components/LoadingAnimation.tsx`, `app/crea/page.tsx`, `app/globals.css` -- preservare il montaggio continuo tra scansione e autopilota, l’overlay sotto il menu, il layout e la modalità movimento ridotto.
+- [x] `cypress/e2e/create-event-via-link.cy.ts`, `cypress/e2e/create-event-via-image.cy.ts` -- verificare ordine, permanenza misurata delle didascalie, decollo confermato, disponibilità immediata delle azioni e fallback.
 
 **Acceptance Criteria:**
 - Given l’autopilota attraversa le fasi reali, when la scena è attiva, then mostra in 3D lo stesso razzo in garage, fabbrica e isola, collegando gli ambienti con movimento fluido e senza tagli casuali.
@@ -74,3 +74,5 @@ context: []
 **Manual checks:**
 - Browser desktop e mobile: verificare la traiettoria continua fra i tre ambienti, il razzo sempre riconoscibile e l’assenza di scatti o clipping.
 - Movimento ridotto e WebGL disabilitato/perduto: verificare scena statica o fallback, testi accessibili e overlay funzionante.
+
+**Execution results:** ESLint e TypeScript passano; Cypress link 31/31; Cypress responsive/reduced-motion su Chrome con renderer 3D 3/3. La suite image completa è 43/45: restano due failure non correlate nei flussi cover esistenti, `selects a web cover explicitly and publishes multiple events independently` (assertion `data-image-crop-status="web"`, riga 697) e `keeps a confirmed manual crop when web results arrive late` (assertion sul pulsante `Ritaglia originale`, riga 726).

@@ -1,9 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { EventData } from '@/types/event';
-import LoadingAnimation from './LoadingAnimation';
 import RocketLaunchAnimation from './RocketLaunchAnimation';
 import { toast } from 'react-toastify';
 import { logClientError } from '../lib/error-tool';
@@ -13,17 +12,16 @@ interface ImageUploaderProps {
     onProcessed: (data: EventData | EventData[], imageUrl: string, debugInfo?: any, crop?: DraftImageCrop) => void;
     onError: (error: string) => void;
     onStart?: () => DraftImageScan;
+    onProcessingChange: (phase: 'scan-image' | 'scan-pdf' | null) => void;
     onBackgroundUpload?: (file: File) => Promise<void>;
     reviewFile?: File | null;
-    scanActions?: ReactNode;
 }
 
-export default function ImageUploader({ onProcessed, onError, onStart, onBackgroundUpload, reviewFile, scanActions }: ImageUploaderProps) {
+export default function ImageUploader({ onProcessed, onError, onStart, onProcessingChange, onBackgroundUpload, reviewFile }: ImageUploaderProps) {
     const [isProcessing, setIsProcessing] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const sending = useRef(false);
     const [processingMessage, setProcessingMessage] = useState('Scansione immagine in corso');
-    const [processingPhase, setProcessingPhase] = useState<'scan-image' | 'scan-pdf'>('scan-image');
     const [showSourcePicker, setShowSourcePicker] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -67,7 +65,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onBackgro
         const isCurrent = () => !cancelled && (!scan || scan.isCurrent());
 
         setProcessingMessage(isPdf ? 'Scansione PDF in corso' : 'Scansione immagine in corso');
-        setProcessingPhase(isPdf ? 'scan-pdf' : 'scan-image');
+        onProcessingChange(isPdf ? 'scan-pdf' : 'scan-image');
         setIsProcessing(true);
 
         try {
@@ -166,6 +164,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onBackgro
             if (!handedOff) crop?.cancel();
             if (!handedOff && originalImageUrl) URL.revokeObjectURL(originalImageUrl);
             if (!cancelled) {
+                onProcessingChange(null);
                 setIsProcessing(false);
                 setShowSourcePicker(false);
             }
@@ -306,7 +305,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onBackgro
                     {isSending ? (
                         <RocketLaunchAnimation compact stage="build" message="Sto inviando la locandina…" />
                     ) : isProcessing ? (
-                        <LoadingAnimation message={processingMessage} phase={processingPhase} actions={scanActions} />
+                        <p className="image-upload-hint" role="status">{processingMessage}</p>
                     ) : (
                         <>
                             <div className="image-upload-symbol" aria-hidden="true">＋</div>

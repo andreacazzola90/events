@@ -2,9 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import dynamic from 'next/dynamic';
 import { ROCKET_STAGE_LABELS, type RocketStage } from '../../lib/event-autopilot';
 import EventCreationJourney from './EventCreationJourney';
-import EventCreationJourney3D from './EventCreationJourney3D';
+
+const EventCreationJourney3D = dynamic(() => import('./EventCreationJourney3D'), {
+    ssr: false,
+    loading: () => null,
+});
 
 interface RocketLaunchAnimationProps {
     stage: RocketStage;

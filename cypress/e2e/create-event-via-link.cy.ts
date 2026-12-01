@@ -379,7 +379,7 @@ describeByTitle('Immersive event creation journey', () => {
       cy.get(scene).should('have.length', 1);
       cy.get('input[type="url"]').type('https://example.com/evento', { force: true });
       cy.contains('button', 'Estrai evento').click({ force: true });
-      cy.get(scene).should('have.length', 2);
+      cy.get(scene).should('have.length', 1);
       cy.wrap(finishes).should(callbacks => {
         expect(callbacks.link).to.be.a('function');
         expect(callbacks.image).to.be.a('function');
@@ -455,12 +455,22 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get('input[type="url"]').clear().type('https://example.com/evento');
     cy.contains('button', 'Estrai evento').click();
 
-    cy.get(`${scene} [data-journey-scene="build"]`).should('be.visible').then(narration => {
+    cy.get(`${scene} [data-journey-scene="build"]`).should('be.visible');
+    cy.get(`${scene} canvas.journey-canvas`).should('exist');
+    if (Cypress.browser.name === 'chrome') {
+      cy.get(`${scene} .rocket-scene-journey`).should('have.attr', 'data-event-animation', '3d');
+    }
+    cy.get(`${scene} [data-journey-scene="build"]`).then(narration => {
       observedStages.push('build');
       journeyElement = narration[0];
       canvasElement = narration.find('canvas.journey-canvas')[0] as HTMLCanvasElement;
       narrationDurations.build = Number(narration.find('.journey-narration').attr('data-narration-duration'));
       stageShownAt.build = Number(narration.find('.journey-narration').attr('data-narration-started-at'));
+      expect(canvasElement.getAttribute('data-stage')).to.eq('build');
+      expect(canvasElement.getAttribute('data-camera-transition-ms')).to.eq('2400');
+      if (Cypress.browser.name === 'chrome') {
+        expect(narration.attr('data-event-animation')).to.eq('3d');
+      }
       if (narration.attr('data-event-animation') === '3d') {
         expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'build');
         expect(narration.find('canvas.journey-canvas')).to.have.attr('data-camera-transition-ms', '2400');
@@ -475,6 +485,7 @@ describeByTitle('Immersive event creation journey', () => {
       observedStages.push('position');
       expect(narration[0]).to.eq(journeyElement);
       expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+      expect(canvasElement.getAttribute('data-stage')).to.eq('position');
       if (narration.attr('data-event-animation') === '3d') {
         expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'position');
       }
@@ -501,6 +512,7 @@ describeByTitle('Immersive event creation journey', () => {
       observedStages.push('ignite');
       expect(narration[0]).to.eq(journeyElement);
       expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+      expect(canvasElement.getAttribute('data-stage')).to.eq('ignite');
       if (narration.attr('data-event-animation') === '3d') {
         expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'ignite');
       }
@@ -521,6 +533,7 @@ describeByTitle('Immersive event creation journey', () => {
         observedStages.push('launch');
         expect(narration[0]).to.eq(journeyElement);
         expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+        expect(canvasElement.getAttribute('data-stage')).to.eq('launch');
         if (narration.attr('data-event-animation') === '3d') {
           expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'launch');
         }
@@ -598,6 +611,9 @@ describeByTitle('Immersive event creation journey', () => {
     mockLink({ events: [] }, 200, 12000);
     visit();
     submitLink();
+    if (Cypress.browser.name === 'chrome') {
+      cy.get(`${scene} .rocket-scene-journey`).should('have.attr', 'data-event-animation', '3d');
+    }
     cy.get(`${scene} .rocket-scene-journey`).should('be.visible').then(root => {
       if (root.attr('data-event-animation') === '3d') {
         root.find('canvas.journey-canvas')[0].dispatchEvent(
@@ -717,6 +733,44 @@ describeByTitle('Immersive event creation journey', () => {
       cy.get('body > main').should('not.have.attr', 'inert');
     });
   }
+
+  it('keeps the same journey mounted from PDF scanning into autopilot', () => {
+    let finishScan: () => void;
+    let finishDuplicates: () => void;
+    let journeyElement: HTMLElement;
+    let canvasElement: HTMLCanvasElement;
+    cy.intercept('POST', '/api/process-pdf', request => new Promise<void>(resolve => {
+      finishScan = () => { request.reply({ events: [draft] }); resolve(); };
+    })).as('scanPdf');
+    cy.intercept('POST', '**/api/events/check-duplicates', request => new Promise<void>(resolve => {
+      finishDuplicates = () => { request.reply({ statusCode: 200, body: { duplicates: [{}] } }); resolve(); };
+    })).as('duplicates');
+    visit();
+    cy.get('[data-testid="autopublish-toggle"]').check();
+    cy.get('input[type="file"]').first().selectFile({
+      contents: Cypress.Buffer.from('%PDF-1.4\n%%EOF'),
+      fileName: 'programma.pdf',
+      mimeType: 'application/pdf',
+    }, { force: true });
+    cy.get(`${scene} [data-journey-scene="build"]`).should('be.visible');
+    cy.get(`${scene} canvas.journey-canvas`).should('exist');
+    if (Cypress.browser.name === 'chrome') {
+      cy.get(`${scene} .rocket-scene-journey`).should('have.attr', 'data-event-animation', '3d');
+    }
+    cy.get(`${scene} [data-journey-scene="build"]`).then(narration => {
+      journeyElement = narration[0];
+      canvasElement = narration.find('canvas.journey-canvas')[0] as HTMLCanvasElement;
+    });
+    cy.then(() => finishScan());
+    cy.wait('@scanPdf');
+    cy.get(`${scene} [data-journey-scene="position"]`).should('be.visible').then(narration => {
+      expect(narration[0]).to.eq(journeyElement);
+      expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+    });
+    cy.then(() => finishDuplicates());
+    cy.wait('@duplicates');
+    cy.get(scene).should('not.exist');
+  });
 
   for (const source of ['pdf', 'shared']) {
     for (const outcome of ['success', 'empty']) {

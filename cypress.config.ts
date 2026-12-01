@@ -12,6 +12,13 @@ export default defineConfig({
   e2e: {
     baseUrl: 'http://localhost:3000',
     setupNodeEvents(on) {
+      on('before:browser:launch', (browser, launchOptions) => {
+        if (browser.family === 'chromium') {
+          launchOptions.args = launchOptions.args.filter(argument => argument !== '--disable-gpu');
+          launchOptions.args.push('--enable-webgl', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
+        }
+        return launchOptions;
+      });
       // Add custom task for logging performance metrics
       on('task', {
         log(message) {

@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ROCKET_STAGE_LABELS, type RocketStage } from '../../lib/event-autopilot';
 import EventCreationJourney from './EventCreationJourney';
+import EventCreationJourney3D from './EventCreationJourney3D';
 
 interface RocketLaunchAnimationProps {
     stage: RocketStage;
@@ -12,7 +13,6 @@ interface RocketLaunchAnimationProps {
     compact?: boolean;
     fullscreen?: boolean;
     loadingPhase?: string;
-    onLaunchEnd?: () => void;
     actions?: ReactNode;
 }
 
@@ -80,7 +80,6 @@ export default function RocketLaunchAnimation({
     compact = false,
     fullscreen = false,
     loadingPhase,
-    onLaunchEnd,
     actions,
 }: RocketLaunchAnimationProps) {
     const mounted = useSyncExternalStore(subscribeToMount, getClientSnapshot, getServerSnapshot);
@@ -93,14 +92,72 @@ export default function RocketLaunchAnimation({
         return sequence.length ? sequence : [message ?? defaultMessage];
     }, [message, messageSequenceKey, stage]);
     const [messageIndex, setMessageIndex] = useState(0);
+    const [rendererAvailable, setRendererAvailable] = useState(false);
+    const [narrationStage, setNarrationStage] = useState(stage);
+    const [narrationStartedAt, setNarrationStartedAt] = useState<number | null>(null);
+    const narrationStageRef = useRef(stage);
+    const pendingStagesRef = useRef<RocketStage[]>([]);
+    const narrationStartedAtRef = useRef<number | null>(null);
 
     useEffect(() => setMessageIndex(0), [messages]);
+
+    useEffect(() => {
+        if (stage === 'stopped') {
+            pendingStagesRef.current = [];
+            narrationStageRef.current = stage;
+            const startedAt = Date.now();
+            narrationStartedAtRef.current = startedAt;
+            setNarrationStartedAt(startedAt);
+            setNarrationStage(stage);
+            return;
+        }
+
+        if (narrationStageRef.current === 'stopped') {
+            pendingStagesRef.current = [];
+            narrationStageRef.current = stage;
+            const startedAt = Date.now();
+            narrationStartedAtRef.current = startedAt;
+            setNarrationStartedAt(startedAt);
+            setNarrationStage(stage);
+            return;
+        }
+
+        if (stage === narrationStageRef.current) {
+            if (narrationStartedAtRef.current === null) {
+                const startedAt = Date.now();
+                narrationStartedAtRef.current = startedAt;
+                setNarrationStartedAt(startedAt);
+            }
+        } else if (!pendingStagesRef.current.includes(stage)) {
+            pendingStagesRef.current.push(stage);
+        }
+    }, [stage]);
+
+    useEffect(() => {
+        if (compact || narrationStage === 'stopped' || narrationStage === 'launch' || narrationStartedAt === null) return;
+        const duration = getTextDisplayDuration(stageNarration[narrationStage]);
+        const remaining = Math.max(0, duration - (Date.now() - narrationStartedAt));
+        const timer = window.setTimeout(() => {
+            const nextStage = pendingStagesRef.current.shift();
+            if (nextStage) {
+                narrationStageRef.current = nextStage;
+                const startedAt = Date.now();
+                narrationStartedAtRef.current = startedAt;
+                setNarrationStartedAt(startedAt);
+                setNarrationStage(nextStage);
+            }
+        }, remaining);
+        return () => window.clearTimeout(timer);
+    }, [compact, narrationStage, narrationStartedAt, stage]);
 
     const waiting = !compact && stage !== 'launch' && stage !== 'stopped';
     const currentMessage = messages[messageIndex] ?? message ?? ROCKET_STAGE_LABELS[stage];
     const messageDuration = getTextDisplayDuration(currentMessage);
-    const narration = stageNarration[stage];
+    const narration = stageNarration[narrationStage];
     const narrationDuration = getTextDisplayDuration(narration);
+    const handleRendererChange = useCallback((available: boolean) => {
+        setRendererAvailable(available);
+    }, []);
 
     useEffect(() => {
         if (!waiting || messages.length < 2) return;
@@ -149,20 +206,36 @@ export default function RocketLaunchAnimation({
         };
     }, [fullscreen, mounted]);
 
-    const showJourney = !compact && stage !== 'stopped';
+    const showJourney = !compact && stage !== 'stopped' && narrationStage !== 'stopped';
     const scene = (
         <div
             className={`rocket-scene${compact ? ' rocket-scene-compact' : ''}${fullscreen ? ' rocket-scene-fullscreen' : ''}${showJourney ? ' rocket-scene-journey' : ''}`}
             data-rocket-stage={stage}
             data-loading-phase={loadingPhase}
-            data-event-animation="2d"
+            data-event-animation={rendererAvailable ? '3d' : '2d'}
+            data-transition-order="build position ignite launch"
             data-reduced-motion={String(reducedMotion)}
-            data-journey-scene={showJourney ? stage : undefined}
+            data-journey-scene={showJourney ? narrationStage : undefined}
         >
             {showJourney
-                ? <EventCreationJourney stage={stage} reducedMotion={reducedMotion} onLaunchEnd={onLaunchEnd} />
+                ? <>
+                    <EventCreationJourney3D
+                        stage={narrationStage}
+                        reducedMotion={reducedMotion}
+                        onRendererChange={handleRendererChange}
+                    />
+                    <EventCreationJourney stage={narrationStage} reducedMotion={reducedMotion} />
+                </>
                 : <CompactRocket />}
-            {showJourney && <p className="journey-narration" data-narration-duration={narrationDuration}>{narration}</p>}
+            {showJourney && (
+                <p
+                    className="journey-narration"
+                    data-narration-duration={narrationDuration}
+                    data-narration-started-at={narrationStartedAt ?? undefined}
+                >
+                    {narration}
+                </p>
+            )}
             <p
                 className="rocket-scene-message journey-status"
                 data-message-duration={messageDuration}

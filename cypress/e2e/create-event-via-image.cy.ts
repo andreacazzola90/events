@@ -585,10 +585,18 @@ describe('Parallel event cover', () => {
       cy.get('input[type="url"]').type('https://events.example/mock');
       cy.contains('button', 'Estrai evento').click();
       cy.get('[data-loading-scene]').should('be.visible').and('contain', 'Scansione pagina web in corso');
-      cy.get('[data-loading-scene] [data-event-animation="2d"]').should('have.attr', 'data-rocket-stage', 'build')
-        .and('have.attr', 'data-reduced-motion', String(reduced));
-      cy.get('[data-loading-scene] svg.journey-illustration').should('be.visible');
-      cy.get('[data-loading-scene] canvas').should('not.exist');
+      cy.get('[data-loading-scene] .rocket-scene-journey').should('have.attr', 'data-rocket-stage', 'build')
+        .and('have.attr', 'data-reduced-motion', String(reduced))
+        .and(root => {
+          if (root.attr('data-event-animation') === '3d') {
+            expect(root.find('canvas.journey-canvas')).to.have.attr('data-stage', 'build');
+            expect(root.find('canvas.journey-canvas')).to.have.attr('data-reduced-motion', String(reduced));
+            expect(root.find('canvas.journey-canvas')).to.be.visible;
+            expect(root.find('svg.journey-illustration')).to.have.css('visibility', 'hidden');
+          } else {
+            expect(root.find('svg.journey-illustration')).to.be.visible;
+          }
+        });
       cy.get('[data-loading-scene] .journey-part-float').then(parts => {
         expect(getComputedStyle(parts[0]).animationName).to.eq(reduced ? 'none' : 'journey-parts');
       });

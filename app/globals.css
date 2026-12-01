@@ -2348,6 +2348,25 @@ body:has(.rocket-scene-overlay) {
   height: 100%;
 }
 
+.journey-canvas {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.rocket-scene-journey[data-event-animation="3d"] .journey-illustration {
+  visibility: hidden;
+}
+
+.journey-environment {
+  transform-box: view-box;
+  transform-origin: center;
+}
+
 .journey-narration {
   position: relative;
   z-index: 2;
@@ -2413,6 +2432,7 @@ body:has(.rocket-scene-overlay) {
 .journey-rocket-build .journey-rocket-fin-left { opacity: 0.12; }
 .journey-rocket-window { fill: #81b9b1; stroke: #65584b; stroke-width: 5; }
 .journey-motor { fill: #557a7b; stroke: #65584b; stroke-width: 4; }
+.journey-rocket-build .journey-motor { transform: translateY(22px); }
 .journey-exhaust { fill: #ffd276; opacity: 0; }
 .journey-rocket-position .journey-motor { fill: #77c8c0; stroke: #c9efda; }
 .journey-rocket-ignite .journey-exhaust,
@@ -2422,14 +2442,26 @@ body:has(.rocket-scene-overlay) {
 .journey-rocket-launch { transform-box: fill-box; transform-origin: center; }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-rocket-stage="build"] .journey-part-float { animation: journey-parts 1.8s ease-in-out infinite alternate; }
-  [data-rocket-stage="position"] .journey-spark { animation: journey-spark 1s ease-in-out infinite alternate; }
-  [data-rocket-stage="launch"] .journey-rocket-launch { animation: rocket-liftoff 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) forwards; }
+  .journey-environment { animation: journey-scene-settle 1s ease-out both; }
+  [data-journey-scene="build"] .journey-part-float { animation: journey-parts 1.8s ease-in-out infinite alternate; }
+  [data-journey-scene="position"] .journey-spark { animation: journey-spark 1s ease-in-out infinite alternate; }
+  [data-journey-scene="position"] .journey-motor { animation: journey-engine-attach 1.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  [data-journey-scene="launch"] .journey-rocket-launch { animation: rocket-liftoff 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) forwards; }
+}
+
+@keyframes journey-scene-settle {
+  from { opacity: 0.35; transform: translateY(8px) scale(1.015); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes journey-parts {
   from { transform: translateY(3px); }
   to { transform: translateY(-5px); }
+}
+
+@keyframes journey-engine-attach {
+  from { transform: translateY(22px); }
+  to { transform: translateY(0); }
 }
 
 @keyframes journey-spark {

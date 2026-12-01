@@ -2,6 +2,7 @@
 
 import { Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { RocketStage } from '../../lib/event-autopilot';
 import RocketLaunchAnimation from './RocketLaunchAnimation';
 
 type LoadingPhase = 'generic' | 'scan-image' | 'scan-pdf' | 'scan-link' | 'shared-image' | 'saving' | 'received';
@@ -35,6 +36,8 @@ interface LoadingAnimationProps {
     compact?: boolean;
     className?: string;
     actions?: ReactNode;
+    stage?: RocketStage;
+    messageSequence?: string[];
 }
 
 export default function LoadingAnimation({
@@ -43,16 +46,18 @@ export default function LoadingAnimation({
     compact = false,
     className = '',
     actions,
+    stage,
+    messageSequence,
 }: LoadingAnimationProps) {
-    if (phase in SCAN_MESSAGES) {
-        const scanPhase = phase as keyof typeof SCAN_MESSAGES;
+    if (phase in SCAN_MESSAGES || stage) {
+        const scanPhase = phase in SCAN_MESSAGES ? phase as keyof typeof SCAN_MESSAGES : undefined;
         return (
             <RocketLaunchAnimation
-                stage="build"
-                message={message}
-                messageSequence={SCAN_MESSAGES[scanPhase](message)}
+                stage={stage ?? 'build'}
+                message={stage && phase === 'generic' ? undefined : message}
+                messageSequence={messageSequence ?? (scanPhase ? SCAN_MESSAGES[scanPhase](message) : undefined)}
                 fullscreen
-                loadingPhase={phase}
+                loadingPhase={phase === 'generic' ? undefined : phase}
                 actions={actions}
             />
         );

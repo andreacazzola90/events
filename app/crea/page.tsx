@@ -109,7 +109,6 @@ export default function CreaEvento() {
     const autoPublishRef = useRef(true);
     const [autopilot, setAutopilot] = useState<AutopilotState | null>(null);
     const autopilotRun = useRef(0);
-    const launchDone = useRef<(() => void) | null>(null);
     const [duplicatesChecked, setDuplicatesChecked] = useState(false);
     const [coverMissing, setCoverMissing] = useState(false);
     const [needsReview, setNeedsReview] = useState(false);
@@ -156,7 +155,6 @@ export default function CreaEvento() {
         return () => {
             mounted.current = false;
             autopilotRun.current++;
-            launchDone.current?.();
         };
     }, []);
 
@@ -185,23 +183,10 @@ export default function CreaEvento() {
         setAutopilot({ run: ++autopilotRun.current, stage: 'position' });
     };
 
-    const playLaunch = (run: number) => new Promise<void>(resolve => {
-        if (autopilotRun.current !== run) {
-            resolve();
-            return;
-        }
-        let timer: number | undefined;
-        const finish = () => {
-            window.clearTimeout(timer);
-            if (launchDone.current === finish) launchDone.current = null;
-            resolve();
-        };
-        const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        // The timer also completes the transition if animationend never fires.
-        timer = window.setTimeout(finish, reducedMotion ? 0 : 1000);
-        launchDone.current = finish;
+    const playLaunch = async (run: number) => {
+        if (autopilotRun.current !== run) return;
         setAutopilot({ run, stage: 'launch' });
-    });
+    };
 
     const beginDraftScan = (): DraftImageScan => {
         cancelAutopilot();
@@ -944,7 +929,7 @@ export default function CreaEvento() {
 
                                     <form onSubmit={handleLinkSubmit} className="space-y-4">
                                         {loadingLink ? (
-                                            <LoadingAnimation message="Scansione pagina web in corso" phase="scan-link" actions={creationActions(null, undefined, true)} />
+                                            <p className="text-sm text-[#5f5b56]" aria-hidden="true">Scansione pagina web in corso</p>
                                         ) : (
                                             <>
                                                 <input
@@ -988,16 +973,6 @@ export default function CreaEvento() {
                             handleAutoPublishChange(false);
                             setReviewFile(file);
                         }} />
-
-                        {autopilot && autopilotActive && (
-                            <section className="create-autopilot-panel p-6 md:p-8 animate-fadeInUp" data-testid="autopilot-panel" aria-label="Pubblicazione automatica">
-                                <RocketLaunchAnimation fullscreen stage={autopilot.stage}
-                                    actions={creationActions(null, autopilot.stage === 'position'
-                                        ? () => setAutopilot({ run: autopilot.run, stage: 'stopped', reason: AUTOPILOT_STOP_MESSAGES['user-stopped'] })
-                                        : undefined, true)}
-                                    messageSequence={autopilotMessages} onLaunchEnd={() => launchDone.current?.()} />
-                            </section>
-                        )}
 
                         {autopilot?.stage === 'stopped' && events.length > 0 && (
                             <div className="surface-panel p-4" data-testid="autopilot-stopped">
@@ -1121,6 +1096,19 @@ export default function CreaEvento() {
                     </div>
                 </div>
             </main>
+            {(loadingLink || autopilotActive || completed) && !activeJob && (
+                <LoadingAnimation
+                    phase={loadingLink ? 'scan-link' : 'generic'}
+                    message={loadingLink ? 'Scansione pagina web in corso' : undefined}
+                    stage={autopilot?.stage ?? (completed ? 'launch' : 'build')}
+                    messageSequence={autopilotActive ? autopilotMessages : undefined}
+                    actions={completed
+                        ? creationActions(completed)
+                        : creationActions(null, autopilotActive && autopilot?.stage === 'position'
+                            ? () => setAutopilot({ run: autopilot.run, stage: 'stopped', reason: AUTOPILOT_STOP_MESSAGES['user-stopped'] })
+                            : undefined, true)}
+                />
+            )}
             {activeJob && (
                 <RocketLaunchAnimation
                     fullscreen
@@ -1132,9 +1120,6 @@ export default function CreaEvento() {
                             ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco; il tuo invio è stato ricevuto.'
                             : 'File ricevuto, evento in elaborazione. Puoi lasciare questa pagina.'}
                 />
-            )}
-            {completed && (
-                <RocketLaunchAnimation fullscreen stage="launch" message="Pubblicazione completata. Scegli cosa fare." actions={creationActions(completed)} />
             )}
         </>
     );

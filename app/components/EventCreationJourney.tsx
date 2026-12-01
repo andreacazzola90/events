@@ -1,19 +1,11 @@
-'use client';
-
-import type { AnimationEvent } from 'react';
 import type { RocketStage } from '../../lib/event-autopilot';
 
 export interface EventCreationJourneyProps {
     stage: RocketStage;
     reducedMotion?: boolean;
-    onLaunchEnd?: () => void;
 }
 
-const launchAnimationEnd = (event: AnimationEvent<SVGGElement>, onLaunchEnd?: () => void) => {
-    if (event.animationName === 'rocket-liftoff') onLaunchEnd?.();
-};
-
-function Rocket({ stage, reducedMotion, onLaunchEnd }: EventCreationJourneyProps) {
+function Rocket({ stage, reducedMotion }: EventCreationJourneyProps) {
     const position = stage === 'build' ? 'translate(470 356) scale(.8)'
         : stage === 'launch' && reducedMotion ? 'translate(472 170) scale(.9)'
         : stage === 'position' ? 'translate(472 350) scale(.9)'
@@ -23,7 +15,6 @@ function Rocket({ stage, reducedMotion, onLaunchEnd }: EventCreationJourneyProps
         <g transform={position}>
             <g
                 className={`journey-rocket journey-rocket-${stage}`}
-                onAnimationEnd={event => launchAnimationEnd(event, onLaunchEnd)}
             >
                 <path className="journey-rocket-body" d="M0 -112 C-22 -91 -25 -49 -22 5 L22 5 C25 -49 22 -91 0 -112Z" />
                 <path className="journey-rocket-nose" d="M0 -112 C-10 -102 -17 -91 -21 -78 Q0 -88 21 -78 C17 -91 10 -102 0 -112Z" />
@@ -124,7 +115,7 @@ function LaunchScene() {
     );
 }
 
-export default function EventCreationJourney({ stage, reducedMotion, onLaunchEnd }: EventCreationJourneyProps) {
+export default function EventCreationJourney({ stage, reducedMotion }: EventCreationJourneyProps) {
     return (
         <svg
             className="journey-illustration"
@@ -153,7 +144,7 @@ export default function EventCreationJourney({ stage, reducedMotion, onLaunchEnd
                 {(stage === 'ignite' || stage === 'stopped') && <IslandScene />}
                 {stage === 'launch' && <LaunchScene />}
             </g>
-            <Rocket stage={stage} reducedMotion={reducedMotion} onLaunchEnd={onLaunchEnd} />
+            <Rocket stage={stage} reducedMotion={reducedMotion} />
         </svg>
     );
 }

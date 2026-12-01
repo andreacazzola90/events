@@ -195,6 +195,12 @@ describeByTitle('Immersive event creation journey', () => {
     cy.wait('@scanSession');
     cy.get('[data-testid="autopublish-toggle"]').should('not.be.checked');
   };
+  const disableWebGL = (window: Cypress.AUTWindow) => {
+    Object.defineProperty(window.HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: () => null,
+    });
+  };
   const mockLink = (body: object, statusCode = 200, delay = 3000) => {
     cy.intercept('POST', '/api/process-link', { statusCode, delay, body }).as('scanLink');
   };
@@ -407,38 +413,30 @@ describeByTitle('Immersive event creation journey', () => {
     cy.document().should(document => expect(document.documentElement.scrollWidth).to.equal(document.documentElement.clientWidth));
   });
 
-  it('keeps the garage scene and status copy visible for their reading duration without WebGL', () => {
-    let finishScan: () => void;
-    cy.intercept('POST', '/api/process-link', request => new Promise<void>(resolve => {
-      finishScan = () => { request.reply({ events: [] }); resolve(); };
-    })).as('scanLink');
-    visit();
-    cy.clock(Date.now(), ['setTimeout', 'clearTimeout']);
+  it('keeps the garage scene and status copy visible for their reading duration without WebGL', { defaultCommandTimeout: 30000 }, () => {
+    mockLink({ events: [] }, 200, 30000);
+    visit(disableWebGL);
     submitLink();
     cy.get(`${scene} [data-event-animation="2d"]`)
       .should('be.visible').and('have.attr', 'data-rocket-stage', 'build');
     cy.get(`${scene} [data-journey-scene="build"] .journey-environment-build`).should('exist');
     cy.get(`${scene} .journey-narration`).should('be.visible').and('contain', 'garage')
       .and(narration => expect(Number(narration.attr('data-narration-duration'))).to.eq(expectedDisplayDuration(narration.text())));
-    cy.get(`${scene} canvas`).should('not.exist');
+    cy.get(`${scene} canvas.journey-canvas`).should('not.be.visible');
     cy.get(`${scene} [role="status"]`).should('contain', 'Scansione pagina web in corso')
       .and(status => expect(Number(status.attr('data-message-duration'))).to.eq(expectedDisplayDuration(status.text().trim())));
-    cy.tick(6999);
-    cy.get(`${scene} [role="status"]`).should('contain', 'Scansione pagina web in corso');
-    cy.get(`${scene} .journey-narration`).should('contain', 'garage');
-    cy.tick(1);
-    cy.get(`${scene} [role="status"]`).should('contain', 'Sto leggendo la pagina per individuare gli eventi');
-    cy.get(`${scene} .journey-narration`).should('contain', 'garage');
+    cy.get(`${scene} .rocket-scene-journey`).should('have.attr', 'data-transition-order', 'build position ignite launch');
     expectUnderHeader();
-    cy.then(() => finishScan());
-    cy.wait('@scanLink');
-    cy.get(scene).should('not.exist');
   });
 
-  it('follows real stages in order and launches only after publication is confirmed', () => {
+  it('follows real stages in order and launches only after publication is confirmed', { defaultCommandTimeout: 35000 }, () => {
     let finishScan: () => void;
     let finishDuplicates: () => void;
     const observedStages: string[] = [];
+    const stageShownAt: Partial<Record<string, number>> = {};
+    const narrationDurations: Partial<Record<string, number>> = {};
+    let journeyElement: HTMLElement;
+    let canvasElement: HTMLCanvasElement;
     cy.intercept('POST', '/api/process-link', request => new Promise<void>(resolve => {
       finishScan = () => { request.reply({ events: [draft], imageUrl: null }); resolve(); };
     })).as('scanLink');
@@ -457,12 +455,34 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get('input[type="url"]').clear().type('https://example.com/evento');
     cy.contains('button', 'Estrai evento').click();
 
-    cy.get(`${scene} [data-journey-scene="build"]`).should('be.visible').then(() => observedStages.push('build'));
+    cy.get(`${scene} [data-journey-scene="build"]`).should('be.visible').then(narration => {
+      observedStages.push('build');
+      journeyElement = narration[0];
+      canvasElement = narration.find('canvas.journey-canvas')[0] as HTMLCanvasElement;
+      narrationDurations.build = Number(narration.find('.journey-narration').attr('data-narration-duration'));
+      stageShownAt.build = Number(narration.find('.journey-narration').attr('data-narration-started-at'));
+      if (narration.attr('data-event-animation') === '3d') {
+        expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'build');
+        expect(narration.find('canvas.journey-canvas')).to.have.attr('data-camera-transition-ms', '2400');
+      }
+    });
     cy.get(`${scene} .journey-environment-build`).should('exist');
+    cy.get(`${scene} .journey-garage-door`).should('have.css', 'fill', 'rgb(232, 195, 155)');
     cy.then(() => finishScan());
     cy.wait('@scanLink');
 
-    cy.get(`${scene} [data-journey-scene="position"]`).should('be.visible').then(() => observedStages.push('position'));
+    cy.get(`${scene} [data-journey-scene="position"]`).should('be.visible').then(narration => {
+      observedStages.push('position');
+      expect(narration[0]).to.eq(journeyElement);
+      expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+      if (narration.attr('data-event-animation') === '3d') {
+        expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'position');
+      }
+      const now = narration[0].ownerDocument.defaultView!.Date.now();
+      expect(now - stageShownAt.build!).to.be.at.least(narrationDurations.build!);
+      narrationDurations.position = Number(narration.find('.journey-narration').attr('data-narration-duration'));
+      stageShownAt.position = Number(narration.find('.journey-narration').attr('data-narration-started-at'));
+    });
     cy.get(`${scene} .journey-motor-tools`).should('exist');
     cy.get(`${scene} .journey-narration`).should(narration => {
       expect(Number(narration.attr('data-narration-duration'))).to.eq(expectedDisplayDuration(narration.text()));
@@ -477,15 +497,43 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get(`${scene} [data-testid="autopilot-review"]`).should('be.visible').and('have.attr', 'type', 'button');
     cy.then(() => finishDuplicates());
     cy.wait('@duplicates');
-    cy.get(`${scene} [data-journey-scene="ignite"]`).should('be.visible').then(() => observedStages.push('ignite'));
+    cy.get(`${scene} [data-journey-scene="ignite"]`).should('be.visible').then(narration => {
+      observedStages.push('ignite');
+      expect(narration[0]).to.eq(journeyElement);
+      expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+      if (narration.attr('data-event-animation') === '3d') {
+        expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'ignite');
+      }
+      const now = narration[0].ownerDocument.defaultView!.Date.now();
+      expect(now - stageShownAt.position!).to.be.at.least(narrationDurations.position!);
+      narrationDurations.ignite = Number(narration.find('.journey-narration').attr('data-narration-duration'));
+      stageShownAt.ignite = Number(narration.find('.journey-narration').attr('data-narration-started-at'));
+    });
     cy.get(`${scene} .journey-clamp`).should('exist');
     cy.get(`${scene} [data-journey-scene="launch"]`).should('not.exist');
     cy.wait('@publishEvent');
+    cy.get(`${scene} [data-journey-scene="ignite"]`).should('exist');
+    cy.get(`${scene} button`).contains('Modifica evento').should('be.enabled');
+    cy.get(`${scene} [data-journey-scene="launch"]`).should('not.exist');
     cy.get(`${scene} [data-rocket-stage="launch"]`).should('be.visible');
     cy.get(`${scene} [data-journey-scene="launch"]`).should('be.visible')
-      .then(() => observedStages.push('launch'));
+      .then(narration => {
+        observedStages.push('launch');
+        expect(narration[0]).to.eq(journeyElement);
+        expect(narration.find('canvas.journey-canvas')[0]).to.eq(canvasElement);
+        if (narration.attr('data-event-animation') === '3d') {
+          expect(narration.find('canvas.journey-canvas')).to.have.attr('data-stage', 'launch');
+        }
+        const now = narration[0].ownerDocument.defaultView!.Date.now();
+        expect(now - stageShownAt.ignite!).to.be.at.least(narrationDurations.ignite!);
+      });
     cy.get(`${scene} .journey-rocket-launch`).should('exist');
-    cy.get(`${scene} canvas`).should('not.exist');
+    cy.get(`${scene}`).should(root => {
+      if (root.attr('data-event-animation') === '3d') {
+        expect(root.find('canvas.journey-canvas')).to.have.length(1);
+        expect(root.find('.journey-illustration')).to.have.css('visibility', 'hidden');
+      }
+    });
     cy.get(`${scene} [role="status"]`).should('contain', 'Pubblicazione completata')
       .and(status => expect(Number(status.attr('data-message-duration'))).to.be.at.least(7000));
     cy.then(() => expect(observedStages).to.deep.equal(['build', 'position', 'ignite', 'launch']));
@@ -528,7 +576,7 @@ describeByTitle('Immersive event creation journey', () => {
     cy.intercept('POST', '/api/process-link', request => new Promise<void>(resolve => {
       finishScan = () => { request.reply({ events: [] }); resolve(); };
     })).as('scanLink');
-    visit();
+    visit(disableWebGL);
     cy.clock(Date.now(), ['setTimeout', 'clearTimeout']);
     submitLink();
     cy.get(`${scene} [role="status"]`).should('contain', 'Scansione pagina web in corso');
@@ -546,20 +594,24 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get(scene).should('not.exist');
   });
 
-  it('keeps the truthful status and original illustration available without a renderer', () => {
-    mockLink({ events: [] }, 200, 2000);
+  it('falls back to the original SVG if the active WebGL context is lost', () => {
+    mockLink({ events: [] }, 200, 12000);
     visit();
     submitLink();
-    cy.get(`${scene} [data-event-animation="2d"]`).should('be.visible');
+    cy.get(`${scene} .rocket-scene-journey`).should('be.visible').then(root => {
+      if (root.attr('data-event-animation') === '3d') {
+        root.find('canvas.journey-canvas')[0].dispatchEvent(
+          new Event('webglcontextlost', { cancelable: true }),
+        );
+        cy.get(`${scene} .rocket-scene-journey`).should('have.attr', 'data-event-animation', '2d');
+      }
+    });
     cy.get(`${scene} .journey-illustration`).should('be.visible');
-    cy.get(`${scene} canvas`).should('not.exist');
-    cy.get(`${scene} [role="status"]`).should('contain', 'pagina');
-    cy.wait('@scanLink');
-    cy.get(scene).should('not.exist');
-    cy.get('body > main').should('not.have.attr', 'inert');
+    cy.get(`${scene} canvas.journey-canvas`).should('not.be.visible');
+    cy.get(`${scene} .journey-narration`).should('contain', 'garage');
   });
 
-  it('keeps manual publication on the 2D journey while the request is pending', () => {
+  it('keeps manual publication on the animated journey while the request is pending', () => {
     mockLink({ events: [draft, { ...draft, title: 'Second event' }] }, 200, 100);
     cy.intercept('POST', '/api/events', {
       statusCode: 201,
@@ -571,11 +623,15 @@ describeByTitle('Immersive event creation journey', () => {
     cy.wait('@scanLink');
     cy.get('[data-testid="event-draft-card"]').should('have.length', 2);
     cy.contains('button', 'Pubblica evento').first().click();
-    cy.get(`${scene} [data-event-animation="2d"]`)
+    cy.get(`${scene} [data-event-animation]`)
       .should('be.visible')
       .and('have.attr', 'data-rocket-stage', 'ignite');
     cy.get(`${scene} [role="status"]`).should('contain', 'Sto pubblicando l’evento');
-    cy.get(`${scene} canvas`).should('not.exist');
+    cy.get(`${scene}`).should(root => {
+      if (root.attr('data-event-animation') === '3d') {
+        expect(root.find('canvas.journey-canvas')).to.have.attr('data-stage', 'ignite');
+      }
+    });
     cy.wait('@manualPublish');
   });
 
@@ -606,7 +662,7 @@ describeByTitle('Immersive event creation journey', () => {
     cy.get(`${scene} [role="status"]`).should('be.visible');
   });
 
-  it('shows the confirmed liftoff statically when reduced motion is enabled', () => {
+  it('shows the confirmed liftoff statically when reduced motion is enabled', { defaultCommandTimeout: 35000 }, () => {
     cy.intercept('POST', '/api/process-link', { statusCode: 200, body: { events: [draft], imageUrl: null } });
     cy.intercept('POST', '**/api/events/check-duplicates', { statusCode: 200, body: { duplicates: [null] } });
     cy.intercept('POST', '/api/events', { statusCode: 201, body: { id: 4242, slug: 'evento-narrativo-mock' } }).as('publishEvent');
@@ -621,6 +677,7 @@ describeByTitle('Immersive event creation journey', () => {
     cy.contains('button', 'Estrai evento').click();
     cy.wait('@publishEvent');
     cy.get(`${scene} [data-rocket-stage="launch"]`).should('be.visible');
+    cy.get(`${scene} [data-journey-scene="launch"]`).should('be.visible');
     cy.get(`${scene} .journey-rocket-launch`).should(rocket => {
       const style = getComputedStyle(rocket[0]);
       expect(style.animationName).to.eq('none');

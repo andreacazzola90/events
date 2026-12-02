@@ -24,6 +24,12 @@ export function creationNotificationSourceKey(jobId: string, status: Notificatio
   return `creation-job:${jobId}:${status}`;
 }
 
+export function creationNotificationHref(publishedSlug: string | null, reviewDraftSlug: string | null): string | null {
+  if (publishedSlug) return `/events/${publishedSlug}`;
+  if (reviewDraftSlug) return `/events/${reviewDraftSlug}/edit`;
+  return null;
+}
+
 export function normalizeNotificationHref(value: unknown): string | null | undefined {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
@@ -56,6 +62,6 @@ export function creationNotificationContent(
       : status === "review"
         ? reviewMessage
         : "Non è stato possibile completare l’elaborazione della fonte.",
-    href: href ?? "/crea",
+    href,
   };
 }

@@ -84,6 +84,45 @@ describe('Mobile header', () => {
     });
   });
 
+  it('keeps the notification panel inside a short mobile viewport and scrolls its contents', () => {
+    cy.viewport(320, 568);
+    cy.intercept('GET', '/api/auth/session', {
+      body: {
+        user: { id: '7', name: 'Test User', email: 'test@example.com' },
+        expires: '2099-01-01T00:00:00.000Z',
+      },
+    });
+    const notifications = Array.from({ length: 14 }, (_, index) => ({
+      id: `notification-${index}`,
+      category: index === 0 ? 'creation' : 'event',
+      title: `Notifica ${index + 1}`,
+      message: `Dettagli della notifica ${index + 1}. `.repeat(12),
+      href: index === 0 ? '/crea' : index === 13 ? '/events/review-event-42/edit' : null,
+      createdAt: '2026-12-02T12:00:00.000Z',
+      readAt: null,
+    }));
+    cy.intercept('GET', '/api/notifications', { body: { notifications, unreadCount: notifications.length } });
+    cy.visit('/');
+    cy.get('button[aria-label^="Notifiche"]').click();
+    cy.get('#notification-center-panel').should('be.visible').then($panel => {
+      const bounds = $panel[0].getBoundingClientRect();
+      const maxHeight = Number.parseFloat(window.getComputedStyle($panel[0]).maxHeight);
+      expect(bounds.top).to.be.at.least(0);
+      expect(bounds.bottom).to.be.at.most(568);
+      expect(maxHeight).to.be.greaterThan(0);
+      expect(maxHeight).to.be.lessThan(568);
+    });
+    cy.get('[data-testid="notification-list"]').then($list => {
+      expect($list[0].scrollHeight).to.be.greaterThan($list[0].clientHeight);
+    }).scrollTo('bottom');
+    cy.get('[data-testid="notification-list"]').then($list => {
+      expect($list[0].scrollTop).to.be.greaterThan(0);
+    });
+    cy.get('#notification-center-panel li').first().find('a').should('not.exist');
+    cy.get('#notification-center-panel li').last().should('be.visible').find('a')
+      .should('have.attr', 'href', '/events/review-event-42/edit');
+  });
+
   it('closes on navigation and when switching to desktop', () => {
     cy.viewport(390, 844);
     cy.visit('/');

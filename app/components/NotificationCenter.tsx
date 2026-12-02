@@ -15,8 +15,12 @@ type UserNotification = {
   readAt: string | null;
 };
 
-function isInternalHref(href: string | null): href is string {
-  return !!href && href.startsWith("/") && !href.startsWith("//") && !href.includes("\\");
+function isInternalHref(href: string | null, category: string): href is string {
+  return !!href
+    && href.startsWith("/")
+    && !href.startsWith("//")
+    && !href.includes("\\")
+    && !(category === "creation" && href === "/crea");
 }
 
 export default function NotificationCenter({ isAuthenticated }: { isAuthenticated: boolean }) {
@@ -147,9 +151,9 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
           id="notification-center-panel"
           role="region"
           aria-label="Le tue notifiche"
-          className="absolute right-0 top-full z-[60] mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-hidden border border-black/10 bg-white text-[#1d1d1b] shadow-xl"
+          className="absolute right-0 top-full z-[60] mt-2 flex max-h-[calc(100dvh-4.5rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden border border-black/10 bg-white text-[#1d1d1b] shadow-xl"
         >
-          <div className="flex items-center justify-between gap-3 border-b border-black/10 px-4 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-black/10 px-4 py-3">
             <h2 className="text-sm font-bold">Notifiche</h2>
             {unreadCount > 0 && (
               <button type="button" onClick={() => void markAllRead()} className="text-xs font-semibold text-[#a33f24] underline">
@@ -157,7 +161,7 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
               </button>
             )}
           </div>
-          <div className="max-h-[min(70vh,32rem)] overflow-y-auto">
+          <div data-testid="notification-list" className="min-h-0 max-h-[min(70dvh,32rem)] flex-1 overflow-y-auto overscroll-contain">
             {panelState === "error" ? (
               <p role="alert" className="p-4 text-sm text-red-700">{loadError}</p>
             ) : panelState === "loading" ? (
@@ -182,7 +186,7 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
                         <time className="mt-2 block text-xs text-black/50" dateTime={notification.createdAt}>
                           {new Date(notification.createdAt).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}
                         </time>
-                        {isInternalHref(notification.href) && (
+                        {isInternalHref(notification.href, notification.category) && (
                           <Link href={notification.href} onClick={() => {
                             if (!notification.readAt) void markRead(notification.id);
                           }} className="mt-2 inline-block text-xs font-semibold text-[#a33f24] underline">
@@ -201,7 +205,7 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
               </ul>
             )}
           </div>
-          {actionError && <p role="alert" className="border-t border-red-200 px-4 py-2 text-xs text-red-700">{actionError}</p>}
+          {actionError && <p role="alert" className="shrink-0 border-t border-red-200 px-4 py-2 text-xs text-red-700">{actionError}</p>}
         </section>
       )}
     </div>

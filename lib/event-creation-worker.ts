@@ -19,7 +19,8 @@ import { JOB_HISTORY_TTL_MS, JOB_LEASE_MS, MAX_JOB_ATTEMPTS, jobHash, retryJobAt
 import { savePosterFingerprint } from './poster-fingerprint';
 import type { EventData } from '../app/types/event';
 import { parseEventSeoFields } from './event-seo-fields';
-import { creationNotificationContent, creationNotificationSourceKey, type NotificationJobStatus } from './notification-policy';
+import { deduplicateReviewDraftCandidates, saveReviewDrafts, type SavedReviewDraft } from './event-review-drafts';
+import { creationNotificationContent, creationNotificationHref, creationNotificationSourceKey, type NotificationJobStatus } from './notification-policy';
 
 type JobEvent = { index: number; title: string; status: 'published' | 'duplicate' | 'review'; eventId?: number; slug?: string; seriesSlug?: string };
 export type JobOutcome = { reason?: string; events: JobEvent[]; reviewTitles?: string[] };
@@ -58,12 +59,14 @@ function lease(job: Claim): Prisma.EventCreationJobWhereInput {
 function creationNotification(job: Pick<EventCreationJob, 'id' | 'ownerId'>, status: NotificationJobStatus, outcome: JobOutcome) {
   if (job.ownerId === null) return null;
   const firstPublished = outcome.events.find(event => event.status === 'published' && event.slug);
+  const firstReviewDraft = outcome.events.find(event => event.status === 'review' && event.slug);
   const reviewTitles = outcome.reviewTitles ?? [];
   const notificationStatus = status === 'published' && reviewTitles.length > 0 ? 'review' : status;
+  const href = creationNotificationHref(firstPublished?.slug ?? null, firstReviewDraft?.slug ?? null);
   const content = creationNotificationContent(
     notificationStatus,
     outcome.events.filter(event => event.status === 'published').length,
-    firstPublished?.slug ? `/events/${firstPublished.slug}` : null,
+    href,
     reviewTitles,
     outcome.reason,
   );
@@ -74,6 +77,41 @@ function creationNotification(job: Pick<EventCreationJob, 'id' | 'ownerId'>, sta
     ...content,
     sourceKey: creationNotificationSourceKey(job.id, notificationStatus),
   };
+}
+
+function replaceReviewResultsWithDrafts(results: JobEvent[], drafts: SavedReviewDraft[]): JobEvent[] {
+  const draftsByIndex = new Map(drafts.map(draft => [draft.index, {
+    ...draft,
+    slug: generateUniqueSlug(draft.title, draft.eventId),
+  }]));
+  return results
+    .map(result => draftsByIndex.get(result.index) ?? result)
+    .sort((left, right) => left.index - right.index);
+}
+
+async function saveNonDuplicateReviewDrafts(
+  tx: Prisma.TransactionClient,
+  job: Pick<EventCreationJob, 'ownerId'>,
+  candidates: readonly (EventData & { index: number })[],
+  results: JobEvent[],
+): Promise<SavedReviewDraft[]> {
+  if (job.ownerId === null) return [];
+
+  const drafts: SavedReviewDraft[] = [];
+  const { unique, duplicates } = deduplicateReviewDraftCandidates(candidates);
+  for (const candidate of duplicates) {
+    const result = results.find(item => item.index === candidate.index && item.status === 'review');
+    if (result) result.status = 'duplicate';
+  }
+  for (const candidate of unique) {
+    if (await findDuplicateEvent(candidate, tx)) {
+      const result = results.find(item => item.index === candidate.index && item.status === 'review');
+      if (result) result.status = 'duplicate';
+      continue;
+    }
+    drafts.push(...await saveReviewDrafts(tx, job.ownerId, [candidate]));
+  }
+  return drafts;
 }
 
 async function finish(
@@ -152,6 +190,7 @@ async function processJob(job: Claim, signal: AbortSignal) {
     identities.add(identity);
     return true;
   });
+  const reviewCandidates: typeof events = [];
   if (!candidates.length) {
     await prisma.$transaction(tx => finish(tx, job, 'review', { reason: 'no-events', events: [] }));
     return;
@@ -167,6 +206,7 @@ async function processJob(job: Claim, signal: AbortSignal) {
   reviewReason ??= events.length > 30 ? 'review-requested' : undefined;
   const publishCandidates = events.filter(event => {
     if (isRealDate(event.date)) return true;
+    reviewCandidates.push(event);
     results.push({ index: event.index, title: event.title, status: 'review' });
     reviewTitles.add(event.title);
     reviewReason ??= 'missing-data';
@@ -181,11 +221,14 @@ async function processJob(job: Claim, signal: AbortSignal) {
     return false;
   });
   if (!uniqueCandidates.length) {
-    await prisma.$transaction(tx => finish(tx, job, 'review', {
-      reason: reviewReason ?? 'missing-data',
-      events: results.sort((left, right) => left.index - right.index),
-      reviewTitles: [...reviewTitles],
-    }));
+    await prisma.$transaction(async tx => {
+      const drafts = await saveNonDuplicateReviewDrafts(tx, job, reviewCandidates, results);
+      await finish(tx, job, 'review', {
+        reason: reviewReason ?? 'missing-data',
+        events: replaceReviewResultsWithDrafts(results, drafts),
+        reviewTitles: [...reviewTitles],
+      });
+    });
     return;
   }
   const sections = !cropNeedsReview && uniqueCandidates.length > 1
@@ -241,7 +284,8 @@ async function processJob(job: Claim, signal: AbortSignal) {
       results.push({ index: eventIndex, title: event.title, status: 'published', eventId: event.id, slug: generateUniqueSlug(event.title, event.id), ...(seriesSlug ? { seriesSlug } : {}) });
     }
     signal.throwIfAborted();
-    const sortedResults = results.sort((left, right) => left.index - right.index);
+    const drafts = await saveNonDuplicateReviewDrafts(tx, job, reviewCandidates, results);
+    const sortedResults = replaceReviewResultsWithDrafts(results, drafts);
     if (cropNeedsReview || events.length > 30) {
       sortedResults.filter(event => event.status === 'published').forEach(event => reviewTitles.add(event.title));
     }
@@ -283,7 +327,9 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
     date: toIsoDate(event.date),
     time: getEventStartTime(event.time) || '',
     location: (event.location || '').replace(/\s+/g, ' ').trim(),
+    sourceUrl: event.sourceUrl || url.toString(),
   }));
+  const reviewCandidates: typeof events = [];
   events.forEach((event, index) => {
     if (!candidates[index].title?.trim()) {
       reviewTitles.add(event.title);
@@ -297,6 +343,7 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
   }
   const withValidDates = events.filter(event => {
     if (isRealDate(event.date)) return true;
+    reviewCandidates.push(event);
     results.push({ index: event.index, title: event.title, status: 'review' });
     reviewTitles.add(event.title);
     reviewReason ??= 'missing-data';
@@ -305,6 +352,7 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
   const withValidSeo = withValidDates.flatMap(event => {
     const seo = parseEventSeoFields(event);
     if (!seo.ok) {
+      reviewCandidates.push(event);
       results.push({ index: event.index, title: event.title, status: 'review' });
       reviewTitles.add(event.title);
       reviewReason ??= 'invalid-data';
@@ -321,11 +369,14 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
     return false;
   });
   if (!uniqueCandidates.length) {
-    await prisma.$transaction(tx => finish(tx, job, 'review', {
-      reason: reviewReason ?? 'missing-data',
-      events: results.sort((left, right) => left.index - right.index),
-      reviewTitles: [...reviewTitles],
-    }));
+    await prisma.$transaction(async tx => {
+      const drafts = await saveNonDuplicateReviewDrafts(tx, job, reviewCandidates, results);
+      await finish(tx, job, 'review', {
+        reason: reviewReason ?? 'missing-data',
+        events: replaceReviewResultsWithDrafts(results, drafts),
+        reviewTitles: [...reviewTitles],
+      });
+    });
     return;
   }
   const locations = new Map<string, Awaited<ReturnType<typeof geocodeLocation>>>();
@@ -353,7 +404,8 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
       results.push({ index: event.index, title: saved.title, status: 'published', eventId: saved.id, slug: generateUniqueSlug(saved.title, saved.id), ...(seriesSlug ? { seriesSlug } : {}) });
     }
     signal.throwIfAborted();
-    const sortedResults = results.sort((left, right) => left.index - right.index);
+    const drafts = await saveNonDuplicateReviewDrafts(tx, job, reviewCandidates, results);
+    const sortedResults = replaceReviewResultsWithDrafts(results, drafts);
     const status = sortedResults.some(event => event.status === 'published') ? 'published' : 'review';
     const reason = reviewReason ?? (status === 'review' ? 'missing-data' : undefined);
     await finish(tx, job, status, {

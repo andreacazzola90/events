@@ -152,7 +152,7 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
           id="notification-center-panel"
           role="region"
           aria-label="Le tue notifiche"
-          className="absolute right-0 top-full z-[60] mt-2 flex max-h-[calc(100dvh-4.5rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden border border-black/10 bg-white text-[#1d1d1b] shadow-xl"
+          className="absolute right-0 top-full z-[60] mt-2 flex max-h-[calc(100dvh-4.5rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden border border-black/10 bg-white text-[#1d1d1b] shadow-xl max-lg:fixed max-lg:left-[max(1rem,env(safe-area-inset-left,0px))] max-lg:right-[max(1rem,env(safe-area-inset-right,0px))] max-lg:top-[calc(4.5rem+env(safe-area-inset-top,0px))] max-lg:mt-0 max-lg:w-auto max-lg:max-w-96"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-black/10 px-4 py-3">
             <h2 className="text-sm font-bold">Notifiche</h2>

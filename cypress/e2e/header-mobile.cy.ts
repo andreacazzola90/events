@@ -107,6 +107,8 @@ describe('Mobile header', () => {
     cy.get('#notification-center-panel').should('be.visible').then($panel => {
       const bounds = $panel[0].getBoundingClientRect();
       const maxHeight = Number.parseFloat(window.getComputedStyle($panel[0]).maxHeight);
+      expect(bounds.left).to.be.at.least(0);
+      expect(bounds.right).to.be.at.most(320);
       expect(bounds.top).to.be.at.least(0);
       expect(bounds.bottom).to.be.at.most(568);
       expect(maxHeight).to.be.greaterThan(0);

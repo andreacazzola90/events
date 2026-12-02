@@ -919,11 +919,18 @@ export default function CreaEvento() {
                     ))}
                 </section>
             )}
-            {activeJob && (
+            {activeJob?.status === 'sending' && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+                    <section className="surface-panel w-full max-w-sm p-6 text-center shadow-xl" role="status" aria-live="polite" data-testid="creation-upload-loader">
+                        <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin motion-reduce:animate-none text-[#b9432b]" aria-hidden="true" />
+                        <p className="font-semibold">Caricamento in corso</p>
+                        <p>Sto inviando la fonte. Attendi la conferma prima di lasciare la pagina.</p>
+                    </section>
+                </div>
+            )}
+            {activeJob && activeJob.status !== 'sending' && (
                 <section className="editorial-container surface-panel p-6" role="status">
-                    <p>{activeJob.status === 'sending'
-                        ? 'Sto inviando la fonte. Attendi la conferma prima di lasciare la pagina.'
-                        : jobStatusUnavailable
+                    <p>{jobStatusUnavailable
                             ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco; il tuo invio è stato ricevuto.'
                             : 'Fonte ricevuta, evento in elaborazione. Puoi lasciare questa pagina.'}</p>
                 </section>

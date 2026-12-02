@@ -3145,6 +3145,51 @@ body:has(.rocket-scene-overlay) {
   margin-right: var(--page-gutter) !important;
 }
 
+.map-event-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(90vw, 400px);
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  background: #fff;
+  color: #1d1d1b;
+  overscroll-behavior: contain;
+}
+
+.map-event-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.map-event-dialog-content {
+  position: relative;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.map-event-dialog-close {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.25rem;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #1d1d1b;
+}
+
+.map-event-dialog-image {
+  width: 100%;
+  height: min(24dvh, 12rem);
+  object-fit: cover;
+  border-radius: 0.25rem;
+}
+
 @media (max-width: 1023px) {
   .map-app-screen .event-map-legend {
     right: var(--page-gutter) !important;

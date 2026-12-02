@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -77,6 +77,78 @@ const isValidLatLngTuple = (
 };
 
 const DEFAULT_MAP_CENTER: [number, number] = [45.7175, 11.3593];
+
+function MobileEventDialog({
+  event,
+  formatDate,
+  onClose,
+}: {
+  event: EventWithCoordinates;
+  formatDate: (date: string) => string;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    dialogRef.current?.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onClose={onClose}
+      aria-labelledby="map-event-dialog-title"
+      className="map-event-dialog"
+    >
+      <div className="map-event-dialog-content">
+        <button
+          type="button"
+          onClick={() => dialogRef.current?.close()}
+          aria-label="Chiudi dettagli evento"
+          className="map-event-dialog-close"
+        >
+          <AppIcon name="close" className="h-5 w-5" />
+        </button>
+        {event.imageUrl && (
+          <Image
+            src={event.imageUrl}
+            alt={event.title}
+            width={400}
+            height={300}
+            className="map-event-dialog-image"
+            sizes="(max-width: 640px) 90vw, 400px"
+          />
+        )}
+        <h3 id="map-event-dialog-title" className="mt-3 pr-8 text-lg font-bold">
+          <Link href={`/events/${generateUniqueSlug(event.title, event.id)}`} className="text-[#d65a38]">
+            {event.title}
+          </Link>
+        </h3>
+        {event.description && (
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer font-semibold">
+              Descrizione
+            </summary>
+            <p className="mt-2 whitespace-pre-wrap">{event.description}</p>
+          </details>
+        )}
+        <div className="mt-3 space-y-1 text-sm">
+          <p><strong>📅 Data:</strong> {formatDate(event.date)}</p>
+          <p><strong>🕐 Ora:</strong> {event.time}</p>
+          <p><strong>📍 Luogo:</strong> {event.location}</p>
+          <p><strong>🎫 Prezzo:</strong> {event.price}</p>
+          <p><strong>🏷️ Categoria:</strong> {event.category}</p>
+        </div>
+        <Link
+          href={`/events/${generateUniqueSlug(event.title, event.id)}`}
+          className="mt-3 block bg-[#1d1d1b] px-4 py-2 text-center text-white transition-colors hover:bg-[#d65a38]"
+        >
+          Vedi Dettagli
+        </Link>
+      </div>
+    </dialog>
+  );
+}
 
 // Component to control map view
 function MapController({
@@ -169,6 +241,8 @@ export default function EventMap() {
   );
   const [mapZoom, setMapZoom] = useState(14);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [mobileEvent, setMobileEvent] = useState<EventWithCoordinates | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
   const [isEventListOpen, setIsEventListOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -302,6 +376,17 @@ export default function EventMap() {
 
   useEffect(() => {
     fetchEventsWithCoordinates();
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px), (max-height: 500px)");
+    const update = () => {
+      setIsMobile(media.matches);
+      if (!media.matches) setMobileEvent(null);
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
   }, []);
 
   // Filter events when location or distance changes
@@ -563,10 +648,13 @@ export default function EventMap() {
                 key={event.id}
                 position={coords}
                 eventHandlers={{
-                  click: () => handleEventClick(event),
+                  click: () => {
+                    handleEventClick(event);
+                    if (isMobile) setMobileEvent(event);
+                  },
                 }}
               >
-                <Popup maxWidth={300}>
+                {!isMobile && <Popup maxWidth={300}>
                   <div className="p-2">
                     {event.imageUrl && (
                       <Image
@@ -610,12 +698,20 @@ export default function EventMap() {
                       Vedi Dettagli
                     </a>
                   </div>
-                </Popup>
+                </Popup>}
               </Marker>
             );
           })}
         </MapContainer>
       </div>
+
+      {mobileEvent && (
+        <MobileEventDialog
+          event={mobileEvent}
+          formatDate={formatDate}
+          onClose={() => setMobileEvent(null)}
+        />
+      )}
 
       <div className={`event-map-legend ${isEventListOpen ? "is-open h-[72dvh]" : "is-closed h-auto"} absolute bottom-3 left-3 right-3 z-[500] flex flex-col overflow-hidden bg-[#fffdf9]/95 shadow-[0_20px_50px_rgba(29,29,27,0.08)] backdrop-blur-xl sm:bottom-6 sm:left-6 sm:right-auto sm:top-6 sm:w-[360px]`}>
         <div className="sticky top-0 z-20 shrink-0 space-y-4 border-b border-black/10 bg-white p-4 sm:p-5">

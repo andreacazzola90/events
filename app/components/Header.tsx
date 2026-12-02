@@ -7,6 +7,7 @@ import { Layers3, Menu, Plus, X } from "lucide-react";
 import { TransitionLink } from "./TransitionLink";
 import { AppIcon } from "./EventIcons";
 import SiteFeedbackWidget from "./SiteFeedbackWidget";
+import NotificationCenter from "./NotificationCenter";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -164,17 +165,6 @@ export default function Header() {
             })}
           </nav>
 
-          <div className="hidden items-center gap-2 lg:flex">
-            {renderInstallControl()}
-            <SiteFeedbackWidget />
-            <TransitionLink
-              href="/crea"
-              className="industrial-link industrial-link-primary no-underline hover:no-underline"
-            >
-              Crea evento <span aria-hidden="true">↗</span>
-            </TransitionLink>
-          </div>
-
           <div className="mobile-menu-trigger absolute z-30 flex items-center lg:hidden">
             <button
               type="button"
@@ -188,16 +178,29 @@ export default function Header() {
               {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
-          <TransitionLink
-            href="/crea"
-            onClick={() => setIsMobileMenuOpen(false)}
-            aria-current={isActive("/crea") ? "page" : undefined}
-            aria-label="Crea evento"
-            title="Crea evento"
-            className="header-icon-control mobile-create-control absolute z-20 inline-flex h-11 w-11 items-center justify-center border border-black/20 bg-white text-[#1d1d1b] no-underline transition-colors hover:no-underline lg:hidden"
-          >
-            <Plus className="h-5 w-5" aria-hidden="true" />
-          </TransitionLink>
+          <div className="mobile-create-control absolute z-20 flex items-center gap-1 lg:static lg:gap-2">
+            <NotificationCenter isAuthenticated={Boolean(session?.user)} />
+            <div className="hidden items-center gap-2 lg:flex">
+              {renderInstallControl()}
+              <SiteFeedbackWidget />
+              <TransitionLink
+                href="/crea"
+                className="industrial-link industrial-link-primary no-underline hover:no-underline"
+              >
+                Crea evento <span aria-hidden="true">↗</span>
+              </TransitionLink>
+            </div>
+            <TransitionLink
+              href="/crea"
+              onClick={() => setIsMobileMenuOpen(false)}
+              aria-current={isActive("/crea") ? "page" : undefined}
+              aria-label="Crea evento"
+              title="Crea evento"
+              className="header-icon-control inline-flex h-11 w-11 items-center justify-center border border-black/20 bg-white text-[#1d1d1b] no-underline transition-colors hover:no-underline lg:hidden"
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+            </TransitionLink>
+          </div>
         </div>
       </header>
       {isMobileMenuOpen && (

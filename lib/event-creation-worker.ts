@@ -20,11 +20,11 @@ import { JOB_HISTORY_TTL_MS, JOB_LEASE_MS, MAX_JOB_ATTEMPTS, jobHash, retryJobAt
 import { savePosterFingerprint } from './poster-fingerprint';
 import type { EventData } from '../app/types/event';
 import { parseEventSeoFields } from './event-seo-fields';
+import { creationNotificationContent, creationNotificationSourceKey, type NotificationJobStatus } from './notification-policy';
 
 type JobEvent = { index: number; status: 'published' | 'duplicate' | 'review'; eventId?: number; slug?: string; seriesSlug?: string };
 export type JobOutcome = { reason?: string; events: JobEvent[] };
 type Claim = EventCreationJob & { leaseToken: string };
-
 const activeStatuses = ['queued', 'processing'];
 const permanentCropFailures = ['bounds-rejected', 'verification-rejected', 'image-invalid', 'not-configured'];
 
@@ -57,7 +57,29 @@ function lease(job: Claim): Prisma.EventCreationJobWhereInput {
   return { id: job.id, status: 'processing', leaseToken: job.leaseToken, leaseUntil: { gt: new Date() }, inputExpiresAt: { gt: new Date() } };
 }
 
-async function finish(client: Pick<Prisma.TransactionClient, 'eventCreationJob'>, job: Claim, status: 'published' | 'review' | 'failed', outcome: JobOutcome) {
+function creationNotification(job: Pick<EventCreationJob, 'id' | 'ownerId'>, status: NotificationJobStatus, outcome: JobOutcome) {
+  if (job.ownerId === null) return null;
+  const firstPublished = outcome.events.find(event => event.status === 'published' && event.slug);
+  const content = creationNotificationContent(
+    status,
+    outcome.events.filter(event => event.status === 'published').length,
+    firstPublished?.slug ? `/events/${firstPublished.slug}` : null,
+  );
+  return {
+    id: randomUUID(),
+    userId: job.ownerId,
+    category: 'creation',
+    ...content,
+    sourceKey: creationNotificationSourceKey(job.id, status),
+  };
+}
+
+async function finish(
+  client: Pick<Prisma.TransactionClient, 'eventCreationJob' | 'notification'>,
+  job: Claim,
+  status: NotificationJobStatus,
+  outcome: JobOutcome,
+) {
   const updated = await client.eventCreationJob.updateMany({
     where: lease(job),
     data: {
@@ -66,6 +88,8 @@ async function finish(client: Pick<Prisma.TransactionClient, 'eventCreationJob'>
     },
   });
   if (!updated.count) throw new Error('lease-expired');
+  const notification = creationNotification(job, status, outcome);
+  if (notification) await client.notification.create({ data: notification });
 }
 
 async function refreshPublished(id?: string) {
@@ -98,7 +122,7 @@ async function processJob(job: Claim, signal: AbortSignal) {
   const { crop, reason } = await verifyPosterCover(input, job.ownerId ?? undefined, signal);
   if (!crop) {
     if (!permanentCropFailures.includes(reason)) throw new Error('crop-unavailable');
-    await finish(prisma, job, 'review', { reason: 'cover-failed', events: [] });
+    await prisma.$transaction(tx => finish(tx, job, 'review', { reason: 'cover-failed', events: [] }));
     return;
   }
   signal.throwIfAborted();
@@ -117,9 +141,9 @@ async function processJob(job: Claim, signal: AbortSignal) {
     identities.add(identity);
     return true;
   });
-  const review = (reason: string) => finish(prisma, job, 'review', {
+  const review = (reason: string) => prisma.$transaction(tx => finish(tx, job, 'review', {
     reason, events: events.map((_, index) => ({ index, status: 'review' })),
-  });
+  }));
   const decision = getAutopilotDecision({
     events, needsReview: events.length > 30, duplicates: [],
     duplicatesChecked: true, cropStatus: 'completed', sectionsPending: false,
@@ -128,9 +152,9 @@ async function processJob(job: Claim, signal: AbortSignal) {
   const dates = events.map(event => event.date);
   if (dates.some(date => !isRealDate(date))) return review('missing-data');
   const duplicates = await Promise.all(events.map((event, index) => findDuplicateEvent({ ...event, date: dates[index], posterFingerprint: fingerprint })));
-  if (duplicates.some(Boolean)) return finish(prisma, job, 'review', {
+  if (duplicates.some(Boolean)) return prisma.$transaction(tx => finish(tx, job, 'review', {
     reason: 'duplicate', events: duplicates.map((match, index) => ({ index, status: match ? 'duplicate' : 'review' })),
-  });
+  }));
   const sections = events.length > 1
     ? await extractEventSections(poster, events, AbortSignal.any([signal, AbortSignal.timeout(25_000)])).catch(() => [])
     : [];
@@ -203,9 +227,9 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
     time: getEventStartTime(event.time) || '',
     location: (event.location || '').replace(/\s+/g, ' ').trim(),
   }));
-  const review = (reason: string) => finish(prisma, job, 'review', {
+  const review = (reason: string) => prisma.$transaction(tx => finish(tx, job, 'review', {
     reason, events: events.map((_, index) => ({ index, status: 'review' })),
-  });
+  }));
   const decision = getAutopilotDecision({
     events, needsReview: needsReview || events.length > 30, duplicates: [],
     duplicatesChecked: true, cropStatus: 'unchanged', sectionsPending: false,
@@ -249,16 +273,17 @@ export async function runEventCreationJob(id?: string, budgetMs = 220_000) {
     await processJob(job, AbortSignal.timeout(budgetMs));
   } catch (error) {
     if (error instanceof ImageScanError && error.status < 500) {
-      await finish(prisma, job, 'review', { reason: error.code ?? 'missing-data', events: [] });
+      await prisma.$transaction(tx => finish(tx, job, 'review', { reason: error.code ?? 'missing-data', events: [] }));
     } else {
       console.warn('[event-creation] Attempt interrupted; durable retry scheduled', { id: job.id, attempt: job.attempts });
-      await prisma.eventCreationJob.updateMany({
-        where: lease(job),
-        data: {
-          status: job.attempts < MAX_JOB_ATTEMPTS ? 'queued' : 'failed',
-          leaseToken: null, leaseUntil: null, nextAttemptAt: retryJobAt(job.attempts, new Date()),
-        },
-      });
+      if (job.attempts < MAX_JOB_ATTEMPTS) {
+        await prisma.eventCreationJob.updateMany({
+          where: lease(job),
+          data: { status: 'queued', leaseToken: null, leaseUntil: null, nextAttemptAt: retryJobAt(job.attempts, new Date()) },
+        });
+      } else {
+        await prisma.$transaction(tx => finish(tx, job, 'failed', { reason: 'attempts-exhausted', events: [] }));
+      }
     }
   }
   await refreshPublished(job.id);
@@ -267,13 +292,42 @@ export async function runEventCreationJob(id?: string, budgetMs = 220_000) {
 
 export async function runEventCreationRecovery() {
   const now = new Date();
-  await prisma.eventCreationJob.updateMany({
-    where: { status: { in: activeStatuses }, OR: [
+  const expiredWhere: Prisma.EventCreationJobWhereInput = {
+    status: { in: activeStatuses },
+    OR: [
       { inputExpiresAt: { lte: now } },
       { attempts: { gte: MAX_JOB_ATTEMPTS }, leaseUntil: { lte: now } },
-    ] },
-    data: { status: 'failed', leaseToken: null, leaseUntil: null },
+    ],
+  };
+  const expiredJobs = await prisma.eventCreationJob.findMany({
+    where: expiredWhere,
+    select: { id: true },
   });
+  if (expiredJobs.length) {
+    await prisma.$transaction(async tx => {
+      const ids = expiredJobs.map(job => job.id);
+      await tx.eventCreationJob.updateMany({
+        where: { ...expiredWhere, id: { in: ids } },
+        data: { status: 'failed', leaseToken: null, leaseUntil: null },
+      });
+      const failedJobs = await tx.eventCreationJob.findMany({
+        where: { id: { in: ids }, status: 'failed', ownerId: { not: null } },
+        select: { id: true, ownerId: true },
+      });
+      const ownedFailedJobs = failedJobs.filter(
+        (job): job is { id: string; ownerId: number } => job.ownerId !== null,
+      );
+      if (ownedFailedJobs.length) {
+        await tx.notification.createMany({
+          data: ownedFailedJobs.flatMap(job => {
+            const notification = creationNotification(job, 'failed', { events: [] });
+            return notification ? [notification] : [];
+          }),
+          skipDuplicates: true,
+        });
+      }
+    });
+  }
   await prisma.eventCreationJob.updateMany({
     where: { input: { not: null }, inputExpiresAt: { lte: now } }, data: { input: null },
   });

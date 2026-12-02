@@ -266,6 +266,19 @@ export async function POST(request: NextRequest) {
       if (duplicate) return { duplicate, saved: null };
       const saved = await createEventWithSeries(eventDataToSave, eventData.seriesTitle, tx);
       await savePosterFingerprint(tx, saved.event.id, fingerprint);
+      if (typeof saved.event.createdById === "number") {
+        const slug = generateUniqueSlug(saved.event.title, saved.event.id);
+        await tx.notification.create({
+          data: {
+            userId: saved.event.createdById,
+            category: "event",
+            title: "Evento creato",
+            message: `Hai creato “${saved.event.title}”.`,
+            href: `/events/${slug}`,
+            sourceKey: `event-created:${saved.event.id}`,
+          },
+        });
+      }
       return { duplicate: null, saved };
     });
     let publication;

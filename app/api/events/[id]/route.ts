@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { getServerSession } from 'next-auth/next';
 import { prisma } from '@/lib/prisma';
 import { generateUniqueSlug } from '../../../../lib/slug-utils';
@@ -160,26 +161,41 @@ export async function PUT(
             data.date = '';
         }
 
-        const updated = await prisma.event.update({
-            where: { id: eventId },
-            data: {
-                title: data.title,
-                description: data.description,
-                date: toIsoDate(data.date),
-                time: data.time,
-                location: data.location,
-                organizer: data.organizer,
-                category: data.category,
-                price: data.price,
-                ...seoFields,
-                rawText: data.rawText,
-                imageUrl: imageUrl,
-                originalImageUrl,
-                originalImageCropX: imageCrop?.x ?? null,
-                originalImageCropY: imageCrop?.y ?? null,
-                originalImageCropWidth: imageCrop?.width ?? null,
-                originalImageCropHeight: imageCrop?.height ?? null,
-            },
+        const updated = await prisma.$transaction(async tx => {
+            const saved = await tx.event.update({
+                where: { id: eventId },
+                data: {
+                    title: data.title,
+                    description: data.description,
+                    date: toIsoDate(data.date),
+                    time: data.time,
+                    location: data.location,
+                    organizer: data.organizer,
+                    category: data.category,
+                    price: data.price,
+                    ...seoFields,
+                    rawText: data.rawText,
+                    imageUrl: imageUrl,
+                    originalImageUrl,
+                    originalImageCropX: imageCrop?.x ?? null,
+                    originalImageCropY: imageCrop?.y ?? null,
+                    originalImageCropWidth: imageCrop?.width ?? null,
+                    originalImageCropHeight: imageCrop?.height ?? null,
+                },
+            });
+            if (isAdmin && event.createdById !== null && event.createdById !== userId) {
+                await tx.notification.create({
+                    data: {
+                        userId: event.createdById,
+                        category: "event",
+                        title: "Aggiornamento sul tuo evento",
+                        message: `L’amministrazione ha aggiornato “${saved.title}”.`,
+                        href: `/events/${generateUniqueSlug(saved.title, saved.id)}`,
+                        sourceKey: `event-admin-edit:${saved.id}:${randomUUID()}`,
+                    },
+                });
+            }
+            return saved;
         });
         uploadedCoverPath = null;
         uploadedOriginalPath = null;
@@ -273,13 +289,42 @@ export async function PATCH(
     if (!body || typeof body !== 'object' || !('isPublished' in body) || typeof body.isPublished !== 'boolean') {
         return NextResponse.json({ error: 'isPublished deve essere un booleano' }, { status: 400 });
     }
+    const isPublished = body.isPublished;
 
     try {
-        const event = await prisma.event.update({
-            where: { id: eventId },
-            data: { isPublished: body.isPublished },
-            select: { id: true, title: true, isPublished: true },
+        const userId = Number((session.user as any).id);
+        const event = await prisma.$transaction(async tx => {
+            const previous = await tx.event.findUnique({
+                where: { id: eventId },
+                select: { id: true, title: true, createdById: true, isPublished: true },
+            });
+            if (!previous) return null;
+            const updated = await tx.event.update({
+                where: { id: eventId },
+                data: { isPublished },
+                select: { id: true, title: true, isPublished: true, updatedAt: true },
+            });
+            if (
+                previous.isPublished !== updated.isPublished &&
+                previous.createdById !== null &&
+                previous.createdById !== userId
+            ) {
+                await tx.notification.create({
+                    data: {
+                        userId: previous.createdById,
+                        category: "event",
+                        title: updated.isPublished ? "Evento pubblicato" : "Evento non più pubblicato",
+                        message: updated.isPublished
+                            ? `“${updated.title}” è ora visibile su EventScanner.`
+                            : `“${updated.title}” non è più pubblicato su EventScanner.`,
+                        href: updated.isPublished ? `/events/${generateUniqueSlug(updated.title, updated.id)}` : "/account",
+                        sourceKey: `event-publication:${updated.id}:${isPublished}:${updated.updatedAt.toISOString()}`,
+                    },
+                });
+            }
+            return updated;
         });
+        if (!event) return NextResponse.json({ error: 'Evento non trovato' }, { status: 404 });
         const slug = generateUniqueSlug(event.title, event.id);
         const cacheInvalidated = invalidatePublicEvents({ slug });
         return NextResponse.json({ ...event, cacheInvalidated }, { headers: { 'Cache-Control': 'private, no-store' } });

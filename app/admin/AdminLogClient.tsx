@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarRange, Clock3, Globe2, Image, ListFilter, Radio, Settings2, UserRound } from "lucide-react";
+import { BellRing, CalendarRange, Clock3, Globe2, Image, ListFilter, Radio, Settings2, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import SiteSettingsTab from "./SiteSettingsTab";
 import InstagramStoryTab from "./InstagramStoryTab";
 import MessagingAccountsTab from "./MessagingAccountsTab";
+import NotificationsTab from "./NotificationsTab";
 import PageHeading from "../components/PageHeading";
 import LoadingAnimation from "../components/LoadingAnimation";
 
@@ -376,7 +377,7 @@ function EventLogTab() {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-type Tab = "cron" | "events" | "appearance" | "instagram" | "messaging";
+type Tab = "cron" | "events" | "appearance" | "instagram" | "messaging" | "notifications";
 
 type AdminDestination = { label: string; icon: LucideIcon } & (
   { tab: Tab; href?: never } | { href: string; tab?: never }
@@ -397,6 +398,7 @@ const navigationGroups: { label: string; items: AdminDestination[] }[] = [
   ] },
   { label: "Sito", items: [
     { tab: "appearance", label: "Categorie e citazioni", icon: Settings2 },
+    { tab: "notifications", label: "Avvisi agli utenti", icon: BellRing },
   ] },
 ];
 
@@ -469,6 +471,8 @@ export default function AdminLogClient() {
             <InstagramStoryTab />
           ) : tab === "messaging" ? (
             <MessagingAccountsTab />
+          ) : tab === "notifications" ? (
+            <NotificationsTab />
           ) : (
             <SiteSettingsTab />
           )}

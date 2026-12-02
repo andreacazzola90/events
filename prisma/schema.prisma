@@ -146,6 +146,7 @@ model EventPosterFingerprint {
 model User {
   id              Int        @id @default(autoincrement())
   eventCreationJobs EventCreationJob[]
+  notifications   Notification[]
   email           String     @unique
   password        String
   name            String?
@@ -165,6 +166,22 @@ model User {
   telegramConnection TelegramConnection?
   instagramScanConnection InstagramScanConnection?
   personalMessagingAccounts PersonalMessagingAccount[]
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  String
+  title     String
+  message   String
+  href      String?
+  sourceKey String?  @unique
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt, createdAt])
 }
 
 model PersonalMessagingAccount {

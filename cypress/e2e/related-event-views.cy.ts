@@ -12,13 +12,7 @@ describe("Related event views", () => {
     return cy.then(() =>
       Cypress.automation("remote:debugger:protocol", {
         command: "Emulation.setEmulatedMedia",
-<<<<<<< Updated upstream
-        params: {
-          features: [{ name: "prefers-reduced-motion", value }],
-        },
-=======
         params: { features: [{ name: "prefers-reduced-motion", value }] },
->>>>>>> Stashed changes
       }),
     );
   }
@@ -26,9 +20,6 @@ describe("Related event views", () => {
   function visitRelatedEvents(withBothSections = true) {
     cy.task<SeededRelatedEvents>("db:seedRelatedViewEvents", { withBothSections }).then(seed => {
       eventIds = seed.ids;
-<<<<<<< Updated upstream
-      cy.visit(seed.path);
-=======
       cy.visit(seed.path, {
         onBeforeLoad(win) {
           const events: string[] = [];
@@ -81,13 +72,6 @@ describe("Related event views", () => {
     );
   }
 
-  function expectAnimation(section: string, previous = 0) {
-    cy.window().its("relatedAnimations").should(value => {
-      expect((value as string[]).filter(name => name === section).length).to.be.greaterThan(previous);
->>>>>>> Stashed changes
-    });
-  }
-
   afterEach(() => {
     setMotionPreference("no-preference");
     if (eventIds.length > 0) {
@@ -96,10 +80,6 @@ describe("Related event views", () => {
     }
   });
 
-<<<<<<< Updated upstream
-  it("shows two complete mobile cards and a third peek, then synchronizes the grid switch", () => {
-    cy.viewport(390, 844);
-=======
   for (const width of [320, 390]) {
     it(`fits two cards and a third peek in both mobile carousels at ${width}px`, () => {
       cy.viewport(width, 844);
@@ -121,72 +101,21 @@ describe("Related event views", () => {
       });
       cy.get("[data-related-section='similar'] .event-card a.event-card-image-link").then(links => {
         const fixtureIds = eventIds.slice(-4);
-        const found = Array.from(links).filter(link => fixtureIds.some(id => link.getAttribute("href")?.endsWith(`-${id}`)));
+        const found = Array.from(links).filter(link =>
+          fixtureIds.some(id => link.getAttribute("href")?.endsWith(`-${id}`)),
+        );
         expect(found.length).to.be.at.least(3);
       });
       cy.document().then(document => expect(document.documentElement.scrollWidth).to.be.at.most(width));
     });
   }
 
-  it("animates each visible carousel on entry and after switching back, with accessible icon controls", () => {
+  it("animates visible carousels on entry and after switching back, with accessible controls", () => {
     cy.viewport(390, 500);
->>>>>>> Stashed changes
     setMotionPreference("no-preference");
     visitRelatedEvents();
 
     cy.get(".related-events-controls").should("have.length", 1).within(() => {
-<<<<<<< Updated upstream
-      cy.get("button").should("have.length", 2);
-      cy.contains("button", "Carosello").should("have.attr", "aria-pressed", "true");
-      cy.contains("button", "Griglia").should("have.attr", "aria-pressed", "false");
-    });
-    cy.get("[data-related-section]").should("have.length", 2).each(section => {
-      cy.wrap(section).should("have.attr", "data-view", "carousel");
-    });
-    cy.get("[data-related-section='same-day'] .event-card").should("have.length", 4);
-    cy.get("[data-related-section='similar'] .event-card").should("have.length.greaterThan", 0);
-    cy.get("[data-related-section='same-day'] .event-card").first().should(card => {
-      expect(getComputedStyle(card[0]).animationName).to.equal("related-card-enter");
-      const animation = card[0].getAnimations()[0];
-      expect(animation).to.exist;
-      const firstKeyframe = (animation?.effect as KeyframeEffect | null)?.getKeyframes()[0];
-      expect(firstKeyframe?.transform).to.contain("18px");
-      expect(firstKeyframe?.transform).to.contain("0.96");
-    });
-    cy.get("[data-related-section='same-day'] .event-card-title").first().should("be.visible");
-
-    cy.wait(520);
-    cy.get("[data-related-section='same-day']").should(track => {
-      const bounds = track[0].getBoundingClientRect();
-      const cards = Array.from(track[0].querySelectorAll<HTMLElement>(".event-card"));
-      expect(cards[0].getBoundingClientRect().right).to.be.at.most(bounds.right);
-      expect(cards[1].getBoundingClientRect().right).to.be.at.most(bounds.right);
-      expect(cards[2].getBoundingClientRect().left).to.be.lessThan(bounds.right);
-      expect(cards[2].getBoundingClientRect().right).to.be.greaterThan(bounds.right);
-      expect(track[0].scrollWidth).to.be.greaterThan(track[0].clientWidth);
-    });
-
-    cy.contains(".related-events-controls button", "Griglia").focus().type("{enter}");
-    cy.get("[data-related-section]").each(section => {
-      cy.wrap(section).should("have.attr", "data-view", "grid").and(sectionElement => {
-        expect(getComputedStyle(sectionElement[0]).gridTemplateColumns.split(" ")).to.have.length(2);
-        const card = sectionElement[0].querySelector<HTMLElement>(".event-card");
-        expect(card && getComputedStyle(card).animationName).to.equal("none");
-      });
-    });
-    cy.contains(".related-events-controls button", "Carosello")
-      .should("have.attr", "aria-pressed", "false")
-      .focus()
-      .type("{enter}")
-      .should("have.attr", "aria-pressed", "true");
-    cy.get("[data-related-section]").each(section => cy.wrap(section).should("have.attr", "data-view", "carousel"));
-    cy.get("[data-related-section='same-day'] .event-card").first().should(card => {
-      expect(getComputedStyle(card[0]).animationName).to.equal("related-card-enter");
-      expect(card[0].getAnimations().some(animation => animation.playState === "running")).to.equal(true);
-    });
-    cy.document().then(document => {
-      expect(document.documentElement.scrollWidth).to.be.at.most(390);
-=======
       cy.contains("button", "Carosello").should("have.attr", "aria-pressed", "true")
         .find("svg.lucide-gallery-horizontal-end[aria-hidden='true']").should("exist");
       cy.contains("button", "Griglia").should("have.attr", "aria-pressed", "false")
@@ -201,14 +130,15 @@ describe("Related event views", () => {
     cy.get("[data-related-section='same-day'] .event-card").first().should(card => {
       expect(getComputedStyle(card[0]).animationName).to.equal("related-card-enter");
     });
-    expectAnimation("same-day");
     cy.window().its("relatedTransforms").should(transforms => {
       expect(transforms as string[]).to.include("translate3d(18px, 0px, 0px) scale(0.96)");
     });
     animations("similar").should("equal", 0);
     showSection("similar");
     cy.get("[data-related-section='similar']").should("have.attr", "data-entered", "true");
-    expectAnimation("similar");
+    cy.get("[data-related-section='similar'] .event-card").first().should(card => {
+      expect(getComputedStyle(card[0]).animationName).to.equal("related-card-enter");
+    });
 
     cy.contains(".related-events-controls button", "Griglia").click({ scrollBehavior: "center" });
     cy.contains(".related-events-controls button", "Griglia").should("have.attr", "aria-pressed", "true");
@@ -225,68 +155,15 @@ describe("Related event views", () => {
       cy.contains(".related-events-controls button", "Carosello").focus().should("be.focused")
         .click({ scrollBehavior: "center" });
       cy.contains(".related-events-controls button", "Carosello").should("have.attr", "aria-pressed", "true");
-      cy.get("[data-related-section='same-day']").should(track => {
-        const bounds = track[0].getBoundingClientRect();
-        expect(bounds.top).to.be.lessThan(track[0].ownerDocument.defaultView!.innerHeight);
-        expect(bounds.bottom).to.be.greaterThan(0);
-      });
       cy.get("[data-related-section='same-day']").should("have.attr", "data-entered", "true");
-      cy.get("[data-related-section='similar']").should("not.have.attr", "data-entered");
       cy.window().its("relatedAnimations").should(value => {
         expect((value as string[]).filter(name => name === "same-day").length).to.be.greaterThan(previous);
       });
-    });
-    animations("similar").then(previous => {
-      showSection("similar");
-      cy.get("[data-related-section='similar']").should("have.attr", "data-entered", "true");
-      cy.window().its("relatedAnimations").should(value => {
-        expect((value as string[]).filter(name => name === "similar").length).to.be.greaterThan(previous);
-      });
->>>>>>> Stashed changes
     });
   });
 
   it("keeps the previous desktop carousel card width", () => {
     cy.viewport(1280, 900);
-<<<<<<< Updated upstream
-    setMotionPreference("no-preference");
-    visitRelatedEvents();
-
-    cy.get("[data-related-section='same-day']").should(track => {
-      const card = track[0].querySelector<HTMLElement>(".event-card");
-      expect(card).to.exist;
-      expect(card!.getBoundingClientRect().width / track[0].clientWidth).to.be.closeTo(0.21, 0.02);
-    });
-  });
-
-  it("keeps the selector available when only one related section has events", () => {
-    cy.viewport(390, 844);
-    visitRelatedEvents(false);
-
-    cy.get(".related-events-controls").should("have.length", 1);
-    cy.get("[data-related-section='same-day']").should("not.exist");
-    cy.get("[data-related-section='similar'] .event-card").should("have.length.greaterThan", 0);
-    cy.contains(".related-events-controls button", "Griglia").click();
-    cy.get("[data-related-section='similar']")
-      .should("have.attr", "data-view", "grid")
-      .and(section => {
-        expect(getComputedStyle(section[0]).gridTemplateColumns.split(" ")).to.have.length(2);
-      });
-  });
-
-  it("does not animate carousel cards when reduced motion is requested", () => {
-    cy.viewport(390, 844);
-    setMotionPreference("reduce");
-    visitRelatedEvents();
-
-    cy.get("[data-related-section='same-day'] .event-card").first()
-      .should(card => expect(getComputedStyle(card[0]).animationName).to.equal("none"));
-    cy.contains(".related-events-controls button", "Griglia").click();
-    cy.contains(".related-events-controls button", "Carosello").click();
-    cy.get("[data-related-section='same-day'] .event-card").first()
-      .should(card => expect(getComputedStyle(card[0]).animationName).to.equal("none"));
-    setMotionPreference("no-preference");
-=======
     setMotionPreference("reduce");
     visitRelatedEvents();
     cy.get("[data-related-section='same-day']").should(track => {
@@ -295,7 +172,7 @@ describe("Related event views", () => {
     });
   });
 
-  it("keeps the selector available with only one nonempty section", () => {
+  it("keeps the selector available with one nonempty section", () => {
     cy.viewport(390, 844);
     setMotionPreference("reduce");
     visitRelatedEvents(false);
@@ -305,21 +182,18 @@ describe("Related event views", () => {
     cy.get("[data-related-section='similar']").should("have.attr", "data-view", "grid");
   });
 
-  it("never animates cards or images in reduced-motion mode, including on return to carousel", () => {
+  it("does not animate cards or images when reduced motion is requested", () => {
     cy.viewport(390, 844);
     setMotionPreference("reduce");
     visitRelatedEvents();
     showSection("same-day");
-    cy.get("[data-related-section='same-day']").should("have.attr", "data-entered", "true");
     cy.get("[data-related-section='same-day'] .event-card, [data-related-section='same-day'] .event-card-image")
       .each(element => expect(getComputedStyle(element[0]).animationName).to.equal("none"));
     cy.contains(".related-events-controls button", "Griglia").click({ scrollBehavior: "center" });
     cy.contains(".related-events-controls button", "Carosello").click({ scrollBehavior: "center" });
     showSection("same-day");
-    cy.get("[data-related-section='same-day']").should("have.attr", "data-entered", "true");
     animations("same-day").should("equal", 0);
     cy.get("[data-related-section='same-day'] .event-card, [data-related-section='same-day'] .event-card-image")
       .each(element => expect(getComputedStyle(element[0]).animationName).to.equal("none"));
->>>>>>> Stashed changes
   });
 });

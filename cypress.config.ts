@@ -4,10 +4,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { PrismaClient } from '@prisma/client';
 import { generateUniqueSlug } from './lib/slug-utils';
-<<<<<<< Updated upstream
-=======
 import { DateTime } from 'luxon';
->>>>>>> Stashed changes
 
 dotenv.config();
 
@@ -64,11 +61,6 @@ export default defineConfig({
         },
         async 'db:seedRelatedViewEvents'({ withBothSections }: { withBothSections: boolean }) {
           const suffix = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-<<<<<<< Updated upstream
-          const date = '2000-01-01';
-          const category = `related-view-${suffix}`;
-          const ids = await prisma.$transaction(async transaction => {
-=======
           const today = DateTime.now().setZone('Europe/Rome').toISODate()!;
           const nextWeek = DateTime.fromISO(today, { zone: 'utc' }).plus({ days: 7 }).toISODate()!;
           const futureDate = DateTime.fromISO(today, { zone: 'utc' }).plus({ days: 14 }).toISODate()!;
@@ -84,7 +76,6 @@ export default defineConfig({
               select: { category: true },
             });
             const category = `${highestCategory?.category ?? 'test'} z related-${suffix}`;
->>>>>>> Stashed changes
             const primary = await transaction.event.create({
               data: {
                 title: `Evento test correlati ${suffix}`,
@@ -112,31 +103,11 @@ export default defineConfig({
                   category: withBothSections ? category : `unrelated-${suffix}`,
                   price: 'Gratis',
                   rawText: 'Evento di test.',
-<<<<<<< Updated upstream
-=======
                   imageUrl: '/icons/pwa-192.png',
->>>>>>> Stashed changes
                 },
               });
               relatedIds.push(related.id);
             }
-<<<<<<< Updated upstream
-            const similar = await transaction.event.create({
-              data: {
-                title: `Evento simile ${suffix}`,
-                description: 'Evento simile per il test delle viste.',
-                date: '2099-12-30',
-                time: '18:00',
-                location: `Related-${suffix}`,
-                organizer: 'Organizzatore test',
-                category,
-                price: 'Gratis',
-                rawText: 'Evento di test.',
-              },
-            });
-            relatedIds.push(similar.id);
-            return [primary.id, ...relatedIds];
-=======
             const similarIds: number[] = [];
             for (let index = 0; index < 4; index += 1) {
               const similar = await transaction.event.create({
@@ -174,7 +145,6 @@ export default defineConfig({
               throw new Error('Related events fixture did not produce three similar events within the query limit');
             }
             return [primary.id, ...relatedIds, ...similarIds];
->>>>>>> Stashed changes
           });
           const primary = await prisma.event.findUniqueOrThrow({ where: { id: ids[0] } });
           return {

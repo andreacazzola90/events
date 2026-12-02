@@ -10,7 +10,6 @@ import { verifyPosterCover } from './verify-poster-cover';
 import { createEventWithSeries } from './event-series-create';
 import { findDuplicateEvent, lockEventDates } from './event-duplicates';
 import { generateUniqueSlug } from './slug-utils';
-import { getAutopilotDecision } from './event-autopilot';
 import { extractEventSections } from './poster-sections';
 import { normalizeCategory, normalizePrice, toIsoDate } from './event-utils';
 import { getEventStartTime } from './event-display';
@@ -22,11 +21,10 @@ import type { EventData } from '../app/types/event';
 import { parseEventSeoFields } from './event-seo-fields';
 import { creationNotificationContent, creationNotificationSourceKey, type NotificationJobStatus } from './notification-policy';
 
-type JobEvent = { index: number; status: 'published' | 'duplicate' | 'review'; eventId?: number; slug?: string; seriesSlug?: string };
-export type JobOutcome = { reason?: string; events: JobEvent[] };
+type JobEvent = { index: number; title: string; status: 'published' | 'duplicate' | 'review'; eventId?: number; slug?: string; seriesSlug?: string };
+export type JobOutcome = { reason?: string; events: JobEvent[]; reviewTitles?: string[] };
 type Claim = EventCreationJob & { leaseToken: string };
 const activeStatuses = ['queued', 'processing'];
-const permanentCropFailures = ['bounds-rejected', 'verification-rejected', 'image-invalid', 'not-configured'];
 
 function eligible(now: Date): Prisma.EventCreationJobWhereInput {
   return {
@@ -60,17 +58,21 @@ function lease(job: Claim): Prisma.EventCreationJobWhereInput {
 function creationNotification(job: Pick<EventCreationJob, 'id' | 'ownerId'>, status: NotificationJobStatus, outcome: JobOutcome) {
   if (job.ownerId === null) return null;
   const firstPublished = outcome.events.find(event => event.status === 'published' && event.slug);
+  const reviewTitles = outcome.reviewTitles ?? [];
+  const notificationStatus = status === 'published' && reviewTitles.length > 0 ? 'review' : status;
   const content = creationNotificationContent(
-    status,
+    notificationStatus,
     outcome.events.filter(event => event.status === 'published').length,
     firstPublished?.slug ? `/events/${firstPublished.slug}` : null,
+    reviewTitles,
+    outcome.reason,
   );
   return {
     id: randomUUID(),
     userId: job.ownerId,
     category: 'creation',
     ...content,
-    sourceKey: creationNotificationSourceKey(job.id, status),
+    sourceKey: creationNotificationSourceKey(job.id, notificationStatus),
   };
 }
 
@@ -84,7 +86,7 @@ async function finish(
     where: lease(job),
     data: {
       status, outcome, leaseToken: null, leaseUntil: null, cachePending: status === 'published',
-      ...(status === 'published' ? { input: null } : {}),
+      input: null,
     },
   });
   if (!updated.count) throw new Error('lease-expired');
@@ -99,8 +101,9 @@ async function refreshPublished(id?: string) {
   });
   for (const job of jobs) {
     const outcome = job.outcome as JobOutcome | null;
-    const refreshed = outcome?.events.map(({ slug, seriesSlug }) => invalidatePublicEvents({ slug, seriesSlug }));
-    if (refreshed?.every(Boolean)) {
+    const published = outcome?.events.filter(event => event.status === 'published' && event.slug) ?? [];
+    const refreshed = published.map(({ slug, seriesSlug }) => invalidatePublicEvents({ slug, seriesSlug }));
+    if (refreshed.length > 0 && refreshed.every(Boolean)) {
       await prisma.eventCreationJob.updateMany({ where: { id: job.id, cachePending: true }, data: { cachePending: false } });
     }
   }
@@ -119,50 +122,87 @@ async function processJob(job: Claim, signal: AbortSignal) {
   }
   const input = new File([new Uint8Array(job.input!)], 'locandina', { type: job.mimeType });
   const fingerprint = jobHash(job.input!);
-  const { crop, reason } = await verifyPosterCover(input, job.ownerId ?? undefined, signal);
-  if (!crop) {
-    if (!permanentCropFailures.includes(reason)) throw new Error('crop-unavailable');
-    await prisma.$transaction(tx => finish(tx, job, 'review', { reason: 'cover-failed', events: [] }));
-    return;
-  }
+  const { crop } = await verifyPosterCover(input, job.ownerId ?? undefined, signal);
+  const cropNeedsReview = !crop;
   signal.throwIfAborted();
-  // Analyze only the privacy-verified area. Even an already clean original is re-encoded without metadata.
-  const poster = await sharp(crop).jpeg({ quality: 90 }).toBuffer();
+  const poster = await sharp(crop ?? Buffer.from(job.input!)).rotate().jpeg({ quality: 90 }).toBuffer();
   const { events: candidates } = await scanPosterImage(new File([new Uint8Array(poster)], 'locandina.jpg', { type: 'image/jpeg' }), signal, true);
   const identities = new Set<string>();
-  const events = candidates.map(event => ({
+  const results: JobEvent[] = [];
+  const reviewTitles = new Set<string>();
+  let reviewReason: string | undefined = cropNeedsReview ? 'cover-failed' : undefined;
+  const events = candidates.map((event, index) => ({
     ...event,
+    index,
+    title: event.title?.trim() || 'Evento da verificare',
     time: getEventStartTime(event.time) || '',
     date: toIsoDate(event.date),
     location: event.location.replace(/\s+/g, ' ').trim(),
   })).filter(event => {
+    if (!candidates[event.index].title?.trim()) {
+      reviewTitles.add(event.title);
+      reviewReason ??= 'missing-data';
+    }
     const identity = JSON.stringify([event.title, event.date, event.time, event.location].map(value => value.trim().toLowerCase()));
-    if (identities.has(identity)) return false;
+    if (identities.has(identity)) {
+      results.push({ index: event.index, title: event.title, status: 'duplicate' });
+      reviewTitles.add(event.title);
+      return false;
+    }
     identities.add(identity);
     return true;
   });
-  const review = (reason: string) => prisma.$transaction(tx => finish(tx, job, 'review', {
-    reason, events: events.map((_, index) => ({ index, status: 'review' })),
-  }));
-  const decision = getAutopilotDecision({
-    events, needsReview: events.length > 30, duplicates: [],
-    duplicatesChecked: true, cropStatus: 'completed', sectionsPending: false,
+  if (!candidates.length) {
+    await prisma.$transaction(tx => finish(tx, job, 'review', { reason: 'no-events', events: [] }));
+    return;
+  }
+  if (!events.length) {
+    await prisma.$transaction(tx => finish(tx, job, 'review', {
+      reason: 'duplicate',
+      events: results.sort((left, right) => left.index - right.index),
+      reviewTitles: [...reviewTitles],
+    }));
+    return;
+  }
+  reviewReason ??= events.length > 30 ? 'review-requested' : undefined;
+  const publishCandidates = events.filter(event => {
+    if (isRealDate(event.date)) return true;
+    results.push({ index: event.index, title: event.title, status: 'review' });
+    reviewTitles.add(event.title);
+    reviewReason ??= 'missing-data';
+    return false;
   });
-  if (decision.action === 'stop') return review(decision.reason);
-  const dates = events.map(event => event.date);
-  if (dates.some(date => !isRealDate(date))) return review('missing-data');
-  const duplicates = await Promise.all(events.map((event, index) => findDuplicateEvent({ ...event, date: dates[index], posterFingerprint: fingerprint })));
-  if (duplicates.some(Boolean)) return prisma.$transaction(tx => finish(tx, job, 'review', {
-    reason: 'duplicate', events: duplicates.map((match, index) => ({ index, status: match ? 'duplicate' : 'review' })),
-  }));
-  const sections = events.length > 1
-    ? await extractEventSections(poster, events, AbortSignal.any([signal, AbortSignal.timeout(25_000)])).catch(() => [])
+  const duplicateMatches = await Promise.all(publishCandidates.map(event => findDuplicateEvent({ ...event, posterFingerprint: fingerprint })));
+  const uniqueCandidates = publishCandidates.filter((event, index) => {
+    if (!duplicateMatches[index]) return true;
+    results.push({ index: event.index, title: event.title, status: 'duplicate' });
+    reviewTitles.add(event.title);
+    reviewReason ??= 'duplicate';
+    return false;
+  });
+  if (!uniqueCandidates.length) {
+    await prisma.$transaction(tx => finish(tx, job, 'review', {
+      reason: reviewReason ?? 'missing-data',
+      events: results.sort((left, right) => left.index - right.index),
+      reviewTitles: [...reviewTitles],
+    }));
+    return;
+  }
+  const sections = !cropNeedsReview && uniqueCandidates.length > 1
+    ? await extractEventSections(poster, uniqueCandidates, AbortSignal.any([signal, AbortSignal.timeout(25_000)])).catch(() => [])
     : [];
+  const sectionIndexes = new Set(sections.map(section => section.index));
+  uniqueCandidates.forEach((event, index) => {
+    if (!cropNeedsReview && uniqueCandidates.length > 1 && !sectionIndexes.has(index)) {
+      reviewTitles.add(event.title);
+      reviewReason ??= 'cover-failed';
+    }
+  });
   signal.throwIfAborted();
   const bucket = getSupabaseClient(signal).storage.from('events');
   const urls = new Map<string, string>();
   const covers: string[] = [];
-  for (let index = 0; index < events.length; index++) {
+  for (let index = 0; index < uniqueCandidates.length; index++) {
     const image = sections.find(item => item.index === index)?.image ?? poster;
     const jpg = await sharp(image).resize({ width: 1200, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
     const digest = jobHash(jpg);
@@ -176,30 +216,42 @@ async function processJob(job: Claim, signal: AbortSignal) {
     covers.push(urls.get(digest)!);
   }
   const locations = new Map<string, Awaited<ReturnType<typeof geocodeLocation>>>();
-  for (const location of new Set(events.map(event => event.location))) {
+  for (const location of new Set(uniqueCandidates.map(event => event.location))) {
     signal.throwIfAborted();
     locations.set(location, await geocodeLocation(location));
   }
   signal.throwIfAborted();
   await prisma.$transaction(async tx => {
     // Exactly one attempt can commit. The lease check and all public writes share the same transaction.
-    await lockEventDates(tx, dates);
-    const results: JobEvent[] = [];
-    for (let index = 0; index < events.length; index++) {
-      const { title, description, time, location, organizer, category, price, sourceUrl, seriesTitle } = events[index];
-      if (await findDuplicateEvent({ title, date: dates[index], time, location, imageUrl: covers[index], sourceUrl, posterFingerprint: fingerprint }, tx)) {
-        throw new ImageScanError('duplicate', 422, 'duplicate');
+    await lockEventDates(tx, uniqueCandidates.map(event => event.date));
+    for (let index = 0; index < uniqueCandidates.length; index++) {
+      const { index: eventIndex, title, description, time, location, organizer, category, price, sourceUrl, seriesTitle } = uniqueCandidates[index];
+      if (await findDuplicateEvent({ title, date: uniqueCandidates[index].date, time, location, imageUrl: covers[index], sourceUrl, posterFingerprint: fingerprint }, tx)) {
+        results.push({ index: eventIndex, title, status: 'duplicate' });
+        reviewTitles.add(title);
+        reviewReason ??= 'duplicate';
+        continue;
       }
       const { event, seriesSlug } = await createEventWithSeries({
-        title, description, date: dates[index], time, location, organizer, category: category.toLowerCase().trim(),
+        title, description, date: uniqueCandidates[index].date, time, location, organizer, category: category.toLowerCase().trim(),
         price, sourceUrl: sourceUrl || null, rawText: '', imageUrl: covers[index],
         origin: 'user', createdById: job.ownerId, ...locations.get(location),
       }, seriesTitle, tx);
       await savePosterFingerprint(tx, event.id, fingerprint);
-      results.push({ index, status: 'published', eventId: event.id, slug: generateUniqueSlug(event.title, event.id), ...(seriesSlug ? { seriesSlug } : {}) });
+      results.push({ index: eventIndex, title: event.title, status: 'published', eventId: event.id, slug: generateUniqueSlug(event.title, event.id), ...(seriesSlug ? { seriesSlug } : {}) });
     }
     signal.throwIfAborted();
-    await finish(tx, job, 'published', { events: results });
+    const sortedResults = results.sort((left, right) => left.index - right.index);
+    if (cropNeedsReview || events.length > 30) {
+      sortedResults.filter(event => event.status === 'published').forEach(event => reviewTitles.add(event.title));
+    }
+    const status = sortedResults.some(event => event.status === 'published') ? 'published' : 'review';
+    const reason = reviewReason ?? (status === 'review' ? 'missing-data' : undefined);
+    await finish(tx, job, status, {
+      ...(reason ? { reason } : {}),
+      events: sortedResults,
+      reviewTitles: [...reviewTitles],
+    });
   }, { timeout: 15_000 });
 }
 
@@ -221,37 +273,76 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
     candidates = (await processEventLink(url.toString())).events;
   }
   signal.throwIfAborted();
-  const events = candidates.map(event => ({
+  const results: JobEvent[] = [];
+  const reviewTitles = new Set<string>();
+  let reviewReason: string | undefined = needsReview || candidates.length > 30 ? 'review-requested' : undefined;
+  const events = candidates.map((event, index) => ({
     ...event,
+    index,
+    title: event.title?.trim() || 'Evento da verificare',
     date: toIsoDate(event.date),
     time: getEventStartTime(event.time) || '',
     location: (event.location || '').replace(/\s+/g, ' ').trim(),
   }));
-  const review = (reason: string) => prisma.$transaction(tx => finish(tx, job, 'review', {
-    reason, events: events.map((_, index) => ({ index, status: 'review' })),
-  }));
-  const decision = getAutopilotDecision({
-    events, needsReview: needsReview || events.length > 30, duplicates: [],
-    duplicatesChecked: true, cropStatus: 'unchanged', sectionsPending: false,
+  events.forEach((event, index) => {
+    if (!candidates[index].title?.trim()) {
+      reviewTitles.add(event.title);
+      reviewReason ??= 'missing-data';
+    }
   });
-  if (decision.action === 'stop') return review(decision.reason);
-  if (events.some(event => !isRealDate(event.date))) return review('missing-data');
-  const seoFields = events.map(parseEventSeoFields);
-  if (seoFields.some(result => !result.ok)) return review('invalid-data');
-  const duplicates = await Promise.all(events.map(event => findDuplicateEvent(event)));
-  if (duplicates.some(Boolean)) return review('duplicate');
+  if (needsReview || candidates.length > 30) events.forEach(event => reviewTitles.add(event.title));
+  if (!events.length) {
+    await prisma.$transaction(tx => finish(tx, job, 'review', { reason: 'no-events', events: [] }));
+    return;
+  }
+  const withValidDates = events.filter(event => {
+    if (isRealDate(event.date)) return true;
+    results.push({ index: event.index, title: event.title, status: 'review' });
+    reviewTitles.add(event.title);
+    reviewReason ??= 'missing-data';
+    return false;
+  });
+  const withValidSeo = withValidDates.flatMap(event => {
+    const seo = parseEventSeoFields(event);
+    if (!seo.ok) {
+      results.push({ index: event.index, title: event.title, status: 'review' });
+      reviewTitles.add(event.title);
+      reviewReason ??= 'invalid-data';
+      return [];
+    }
+    return [{ event, seo }];
+  });
+  const duplicateMatches = await Promise.all(withValidSeo.map(({ event }) => findDuplicateEvent(event)));
+  const uniqueCandidates = withValidSeo.filter(({ event }, index) => {
+    if (!duplicateMatches[index]) return true;
+    results.push({ index: event.index, title: event.title, status: 'duplicate' });
+    reviewTitles.add(event.title);
+    reviewReason ??= 'duplicate';
+    return false;
+  });
+  if (!uniqueCandidates.length) {
+    await prisma.$transaction(tx => finish(tx, job, 'review', {
+      reason: reviewReason ?? 'missing-data',
+      events: results.sort((left, right) => left.index - right.index),
+      reviewTitles: [...reviewTitles],
+    }));
+    return;
+  }
   const locations = new Map<string, Awaited<ReturnType<typeof geocodeLocation>>>();
-  for (const location of new Set(events.map(event => event.location))) {
+  for (const { event } of uniqueCandidates) {
+    if (locations.has(event.location)) continue;
     signal.throwIfAborted();
-    locations.set(location, await geocodeLocation(location));
+    locations.set(event.location, await geocodeLocation(event.location));
   }
   await prisma.$transaction(async tx => {
-    await lockEventDates(tx, events.map(event => event.date));
-    const results: JobEvent[] = [];
-    for (const [index, event] of events.entries()) {
-      if (await findDuplicateEvent(event, tx)) throw new ImageScanError('duplicate', 422, 'duplicate');
-      const seo = seoFields[index];
-      if (!seo.ok) throw new Error('invalid-event-data');
+    await lockEventDates(tx, uniqueCandidates.map(({ event }) => event.date));
+    for (const { event, seo } of uniqueCandidates) {
+      if (await findDuplicateEvent(event, tx)) {
+        results.push({ index: event.index, title: event.title, status: 'duplicate' });
+        reviewTitles.add(event.title);
+        reviewReason ??= 'duplicate';
+        continue;
+      }
       const { event: saved, seriesSlug } = await createEventWithSeries({
         title: event.title, description: event.description, date: event.date, time: event.time,
         location: event.location, organizer: event.organizer, category: normalizeCategory(event.category),
@@ -259,10 +350,17 @@ async function processLinkJob(job: Claim, signal: AbortSignal) {
         imageUrl: event.imageUrl || null, origin: 'user', createdById: job.ownerId,
         ...seo.fields, ...locations.get(event.location),
       }, event.seriesTitle, tx);
-      results.push({ index, status: 'published', eventId: saved.id, slug: generateUniqueSlug(saved.title, saved.id), ...(seriesSlug ? { seriesSlug } : {}) });
+      results.push({ index: event.index, title: saved.title, status: 'published', eventId: saved.id, slug: generateUniqueSlug(saved.title, saved.id), ...(seriesSlug ? { seriesSlug } : {}) });
     }
     signal.throwIfAborted();
-    await finish(tx, job, 'published', { events: results });
+    const sortedResults = results.sort((left, right) => left.index - right.index);
+    const status = sortedResults.some(event => event.status === 'published') ? 'published' : 'review';
+    const reason = reviewReason ?? (status === 'review' ? 'missing-data' : undefined);
+    await finish(tx, job, status, {
+      ...(reason ? { reason } : {}),
+      events: sortedResults,
+      reviewTitles: [...reviewTitles],
+    });
   }, { timeout: 15_000 });
 }
 

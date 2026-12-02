@@ -13,7 +13,6 @@ import EventDisplay from '../components/EventDisplay';
 import MultipleEventsEditor from '../components/MultipleEventsEditor';
 import SharedImageHandler from '../components/SharedImageHandler';
 import { toast } from 'react-toastify';
-import { logClientError } from '../lib/error-tool';
 import { appendPosterImage, composeDraftImageCrops, detectPosterSections, prepareDraftForPublication, type DraftImageCrop, type DraftImageCropBox, type DraftImageCropFailure, type DraftImageCropStatus, type DraftImageScan } from '../../lib/draft-image-crop';
 import { getEventStartTime, sameEventStartTime } from '../../lib/event-display';
 import { normalizeCategory, normalizePrice, toIsoDate } from '../../lib/event-utils';
@@ -77,8 +76,7 @@ export default function CreaEvento() {
     const [isPublishingAll, setIsPublishingAll] = useState(false);
     const publicationInFlight = useRef(false);
     const settledDrafts = useRef(new WeakSet<EventData>());
-    const savedBatch = useRef<{ count: number; slugs: string[] }>({ count: 0, slugs: [] });
-    const linkRequest = useRef<AbortController | null>(null);
+    const savedBatch = useRef<{ count: number; events: { slug: string; title: string }[] }>({ count: 0, events: [] });
     const [duplicates, setDuplicates] = useState<(DuplicateMatch | null)[]>([]);
     const duplicateCheckId = useRef(0);
     const imageCropId = useRef(0);
@@ -99,7 +97,7 @@ export default function CreaEvento() {
     };
     const imageProcessing = imageCropStatus === 'processing' || posterSectionsPending;
     const creationLoadingMessage = loadingLink
-        ? 'Scansione pagina web in corso'
+        ? 'Invio del link in background in corso'
         : imageScanPhase === 'scan-image'
             ? 'Scansione immagine in corso'
             : imageScanPhase === 'scan-pdf'
@@ -109,11 +107,9 @@ export default function CreaEvento() {
                     : undefined;
     const draftScanId = useRef(0);
     const [jobsUpdate, setJobsUpdate] = useState(0);
-    const [reviewFile, setReviewFile] = useState<File | null>(null);
-    const [reviewLink, setReviewLink] = useState(false);
     const [activeJob, setActiveJob] = useState<{ id?: string; status: 'sending' | 'queued' | 'processing' } | null>(null);
     const [jobStatusUnavailable, setJobStatusUnavailable] = useState(false);
-    const [completed, setCompleted] = useState<{ slugs: string[]; count: number } | null>(null);
+    const [completed, setCompleted] = useState<{ events: { slug: string; title: string }[]; count: number } | null>(null);
     const autoPublishRef = useRef(true);
     const [autopilot, setAutopilot] = useState<AutopilotState | null>(null);
     const autopilotRun = useRef(0);
@@ -153,7 +149,6 @@ export default function CreaEvento() {
 
     const beginDraftScan = (): DraftImageScan => {
         cancelAutopilot();
-        linkRequest.current?.abort();
         setLoadingLink(false);
         const scanId = ++draftScanId.current;
         imageCropId.current++;
@@ -202,13 +197,11 @@ export default function CreaEvento() {
 
     const resetEvents = () => {
         autoPublishRef.current = true;
-        setReviewLink(false);
         if (publicationInFlight.current) return;
         cancelAutopilot();
-        linkRequest.current?.abort();
         setLoadingLink(false);
         settledDrafts.current = new WeakSet();
-        savedBatch.current = { count: 0, slugs: [] };
+        savedBatch.current = { count: 0, events: [] };
         setCompleted(null);
         draftScanId.current++;
         imageCropId.current++;
@@ -235,7 +228,6 @@ export default function CreaEvento() {
     }, [imageUrl, originalImageUrl]);
 
     useEffect(() => () => {
-        linkRequest.current?.abort();
         draftScanId.current++;
         imageCropId.current++;
         pendingImageCrop.current?.cancel();
@@ -288,7 +280,7 @@ export default function CreaEvento() {
 
         console.log(`[handleNewEvents] Processati ${eventsWithImage.length} eventi`);
         settledDrafts.current = new WeakSet();
-        savedBatch.current = { count: 0, slugs: [] };
+        savedBatch.current = { count: 0, events: [] };
         setOptimisticEvents(null);
         setEvents(eventsWithImage);
         setImageUrl(newImageUrl);
@@ -446,7 +438,7 @@ export default function CreaEvento() {
                         settledDrafts.current.add(draft);
                         savedBatch.current.count += 1;
                         updateOptimisticStatus(eventIndex, 'created');
-                        if (savedEvent?.slug) savedBatch.current.slugs.push(savedEvent.slug);
+                        if (savedEvent?.slug) savedBatch.current.events.push({ slug: savedEvent.slug, title: savedEvent.title || eventData.title || 'Evento da verificare' });
                         trackEventCreate(savedEvent);
                         trackEvent('event_create', 'Events', eventData.title);
                     } else {
@@ -484,7 +476,7 @@ export default function CreaEvento() {
                         settledDrafts.current.add(draft);
                         savedBatch.current.count += 1;
                         updateOptimisticStatus(eventIndex, 'created');
-                        if (savedEvent?.slug) savedBatch.current.slugs.push(savedEvent.slug);
+                        if (savedEvent?.slug) savedBatch.current.events.push({ slug: savedEvent.slug, title: savedEvent.title || eventData.title || 'Evento da verificare' });
                         trackEventCreate(savedEvent);
                         trackEvent('event_create', 'Events', eventData.title);
                     }
@@ -522,7 +514,7 @@ export default function CreaEvento() {
                 checkDuplicates(remaining);
                 return 'partial';
             }
-            const { count: successfulSaves, slugs } = savedBatch.current;
+            const { count: successfulSaves, events: savedEvents } = savedBatch.current;
             if (successfulSaves === 0) {
                 throw new Error('Nessun nuovo evento è stato creato: gli eventi risultano già presenti.');
             }
@@ -539,7 +531,7 @@ export default function CreaEvento() {
             await options.onConfirmed?.();
             // The user left /crea meanwhile: the event is saved, don't pull them back.
             if (!mounted.current) return 'completed';
-            setCompleted({ slugs: [...slugs], count: successfulSaves });
+            setCompleted({ events: [...savedEvents], count: successfulSaves });
             cancelAutopilot();
             return 'completed';
         } catch (error) {
@@ -639,139 +631,15 @@ export default function CreaEvento() {
             toast.error(msg);
             return;
         }
-
-        if (!reviewLink) {
-            try {
-                await sendBackground(linkUrl);
-                if (mounted.current) setLinkUrl('');
-            } catch (error) {
-                const message = error instanceof Error ? error.message : 'Invio del link non riuscito.';
-                if (mounted.current) setError(message);
-            }
-            return;
-        }
-        setReviewLink(false);
-        autoPublishRef.current = false;
-        const scan = beginDraftScan();
-        const controller = new AbortController();
-        linkRequest.current = controller;
-        const timeoutId = setTimeout(() => controller.abort(), 90000);
         setLoadingLink(true);
-        setError(null);
-
         try {
-
-            const isPdfLink = (() => {
-                try {
-                    return new URL(linkUrl).pathname.toLowerCase().endsWith('.pdf');
-                } catch {
-                    return false;
-                }
-            })();
-            const response = await fetch(isPdfLink ? '/api/process-pdf' : '/api/process-link', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: linkUrl }),
-                signal: controller.signal,
-            });
-
-            clearTimeout(timeoutId);
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                const errorMessage = errorData.error || 'Errore durante l\'elaborazione del link';
-                throw new Error(errorMessage);
-            }
-
-            const data = await response.json();
-            if (!scan.isCurrent()) return;
-
-            if (data.events && data.events.length > 0) {
-                if (!scan.isCurrent()) return;
-                const isPdfResult = Boolean(data.previewImageDataUrl);
-                const pdfPreviewUrl = data.previewImageDataUrl
-                    ? URL.createObjectURL(await (await fetch(data.previewImageDataUrl)).blob())
-                    : null;
-                if (!scan.isCurrent()) {
-                    if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
-                    return;
-                }
-                // Normalizza i campi estratti
-                const normalized = data.events.map((ev: EventData) => normalizeEventFields({
-                    ...ev,
-                    imageUrl: ev.imageUrl || (!isPdfResult ? pdfPreviewUrl || data.imageUrl || undefined : undefined),
-                    sourceUrl: ev.sourceUrl || (isPdfResult ? linkUrl : ev.sourceUrl),
-                }));
-                setEvents(normalized);
-                settledDrafts.current = new WeakSet();
-                savedBatch.current = { count: 0, slugs: [] };
-                setOptimisticEvents(null);
-                setImageUrl(pdfPreviewUrl || data.imageUrl || null);
-                if (data.debug?.scanStatus === 'partial' && data.debug?.scanCounts) {
-                    const counts = data.debug.scanCounts;
-                    const unscanned = data.debug.unscannedPages ? ` ${data.debug.unscannedPages} pagine non lette.` : '';
-                    toast.info(`Scansione PDF parziale: ${counts.completed} candidati completati, ${counts.failed} non riusciti, ${counts.pending} in attesa.${unscanned}`, { autoClose: false });
-                } else if (data.debug?.pdfTextSummarized) {
-                    toast.info('Il programma PDF è stato analizzato pagina per pagina. Controlla gli appuntamenti prima di salvare.');
-                }
-                setLinkUrl('');
-                checkDuplicates(normalized);
-                startAutopilot({ eventCount: normalized.length, coverMissing: false, needsReview: !!data.debug?.pdfTextSummarized });
-            } else {
-                const counts = data.debug?.scanCounts;
-                const unscanned = data.debug?.unscannedPages ? ` ${data.debug.unscannedPages} pagine non lette.` : '';
-                setError(counts
-                    ? `Nessun candidato completato (${counts.failed || 0} non riusciti, ${counts.pending || 0} in attesa).${unscanned} Riprova con la fonte.`
-                    : 'Nessun evento trovato dal link');
-            }
+            await sendBackground(linkUrl);
+            if (mounted.current) setLinkUrl('');
         } catch (error) {
-            if (!scan.isCurrent()) return;
-            console.error('Error processing link:', error);
-
-            if (error instanceof Error) {
-                if (error.name === 'AbortError') {
-                    const msg = 'La richiesta ha impiegato troppo tempo. Il server potrebbe essere occupato, riprova tra qualche minuto.';
-                    setError(msg);
-                    toast.error(msg);
-                    logClientError({
-                        message: msg,
-                        source: 'CreaEvento.handleLinkSubmit',
-                        severity: 'warning',
-                    });
-                } else if (error.message.includes('Failed to fetch') || error.message.includes('ERR_NETWORK_CHANGED')) {
-                    const msg = 'Problema di connessione di rete. Controlla la connessione internet e riprova.';
-                    setError(msg);
-                    toast.error(msg);
-                    logClientError({
-                        message: msg,
-                        source: 'CreaEvento.handleLinkSubmit',
-                        severity: 'warning',
-                    });
-                } else {
-                    const msg = error.message || 'Errore durante l\'elaborazione del link. Riprova.';
-                    setError(msg);
-                    toast.error(msg);
-                    logClientError({
-                        message: msg,
-                        source: 'CreaEvento.handleLinkSubmit',
-                        severity: 'error',
-                        details: { rawMessage: error.message },
-                    });
-                }
-            } else {
-                const msg = 'Errore durante l\'elaborazione del link. Riprova.';
-                setError(msg);
-                toast.error(msg);
-                logClientError({
-                    message: msg,
-                    source: 'CreaEvento.handleLinkSubmit',
-                    severity: 'error',
-                });
-            }
+            const message = error instanceof Error ? error.message : 'Invio del link non riuscito.';
+            if (mounted.current) setError(message);
         } finally {
-            clearTimeout(timeoutId);
-            if (linkRequest.current === controller) linkRequest.current = null;
-            if (scan.isCurrent()) setLoadingLink(false);
+            if (mounted.current) setLoadingLink(false);
         }
     };
 
@@ -782,7 +650,10 @@ export default function CreaEvento() {
         if (!activeJob?.id || job.id !== activeJob.id) return;
         if (job.status === 'published') {
             const published = job.events?.filter(event => event.status === 'published') ?? [];
-            setCompleted({ slugs: published.flatMap(event => event.slug ? [event.slug] : []), count: Math.max(1, published.length) });
+            setCompleted({
+                events: published.flatMap(event => event.slug ? [{ slug: event.slug, title: event.title }] : []),
+                count: Math.max(1, published.length),
+            });
             setActiveJob(null);
         } else if (job.status === 'review' || job.status === 'failed') {
             setActiveJob(null);
@@ -859,7 +730,6 @@ export default function CreaEvento() {
                                         onProcessed={handleNewEvents}
                                         onProcessingChange={setImageScanPhase}
                                         onBackgroundUpload={sendBackground}
-                                        reviewFile={reviewFile}
                                         onError={(message: string) => {
                                             resetEvents();
                                             setError(message);
@@ -877,7 +747,7 @@ export default function CreaEvento() {
 
                                     <form onSubmit={handleLinkSubmit} className="space-y-4">
                                         {loadingLink ? (
-                                            <p className="text-sm text-[#5f5b56]" aria-hidden="true">Scansione pagina web in corso</p>
+                                            <p className="text-sm text-[#5f5b56]" aria-hidden="true">Invio del link in background in corso</p>
                                         ) : (
                                             <>
                                                 <input
@@ -916,15 +786,7 @@ export default function CreaEvento() {
                             </div>
                         )}
 
-                        <CreationJobs update={jobsUpdate} onJobUpdate={handleJobUpdate} onStatusUnavailable={setJobStatusUnavailable} onReview={file => {
-                            resetEvents();
-                            autoPublishRef.current = false;
-                            setReviewFile(file);
-                        }} onReviewLink={url => {
-                            resetEvents();
-                            setLinkUrl(url);
-                            setReviewLink(true);
-                        }} />
+                        <CreationJobs update={jobsUpdate} onJobUpdate={handleJobUpdate} onStatusUnavailable={setJobStatusUnavailable} />
 
                         {autopilot?.stage === 'stopped' && events.length > 0 && (
                             <div className="surface-panel p-4" data-testid="autopilot-stopped">
@@ -1052,8 +914,8 @@ export default function CreaEvento() {
                 <section className="editorial-container surface-panel p-6 space-y-3" role="status">
                     <p>{completed ? 'Pubblicazione completata.' : creationLoadingMessage || 'Preparazione e pubblicazione in corso.'}</p>
                     {!completed && <p>Attendi su questa pagina: l’elaborazione corrente potrebbe interrompersi se la lasci.</p>}
-                    {completed?.slugs.map((slug, index) => (
-                        <Link className="underline mr-3" key={slug} href={`/events/${slug}`}>Apri evento {index + 1}</Link>
+                    {completed?.events.map(({ slug, title }) => (
+                        <Link className="underline mr-3" key={slug} href={`/events/${slug}`}>Apri {title}</Link>
                     ))}
                 </section>
             )}

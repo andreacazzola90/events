@@ -40,7 +40,13 @@ export function creationNotificationContent(
   status: NotificationJobStatus,
   publishedCount: number,
   href: string | null,
+  reviewTitles: string[] = [],
+  reason?: string,
 ) {
+  const titles = [...new Set(reviewTitles.map(title => title.trim()).filter(Boolean))];
+  const reviewMessage = titles.length
+    ? `${reason === 'cover-failed' ? 'Il ritaglio della locandina non è stato verificato. Controlla la copertina e i dettagli di questi eventi:' : 'Controlla questi eventi:'}\n${titles.map(title => `• ${title}`).join('\n')}`
+    : 'Controlla i dati della fonte per completare la creazione.';
   return {
     title: status === "published"
       ? "Creazione completata"
@@ -48,8 +54,8 @@ export function creationNotificationContent(
     message: status === "published"
       ? `${publishedCount} ${publishedCount === 1 ? "evento creato" : "eventi creati"}.`
       : status === "review"
-        ? "Controlla i dati della fonte per completare la creazione."
+        ? reviewMessage
         : "Non è stato possibile completare l’elaborazione della fonte.",
-    href: href ?? "/crea#invii-in-background",
+    href: href ?? "/crea",
   };
 }

@@ -13,10 +13,9 @@ interface ImageUploaderProps {
     onStart?: () => DraftImageScan;
     onProcessingChange: (phase: 'scan-image' | 'scan-pdf' | null) => void;
     onBackgroundUpload?: (file: File) => Promise<void>;
-    reviewFile?: File | null;
 }
 
-export default function ImageUploader({ onProcessed, onError, onStart, onProcessingChange, onBackgroundUpload, reviewFile }: ImageUploaderProps) {
+export default function ImageUploader({ onProcessed, onError, onStart, onProcessingChange, onBackgroundUpload }: ImageUploaderProps) {
     const [isProcessing, setIsProcessing] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const sending = useRef(false);
@@ -27,7 +26,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onProcess
     const cancelRequest = useRef<(() => void) | undefined>(undefined);
     useEffect(() => () => cancelRequest.current?.(), []);
 
-    const processFile = async (file: File, manual = false) => {
+    const processFile = async (file: File) => {
         if (sending.current) return;
         setShowSourcePicker(false);
         if (file.size > 10 * 1024 * 1024) { // 10MB limit
@@ -35,7 +34,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onProcess
             return;
         }
         const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-        if (onBackgroundUpload && !isPdf && !manual) {
+        if (onBackgroundUpload && !isPdf) {
             sending.current = true;
             setIsSending(true);
             try {
@@ -222,13 +221,6 @@ export default function ImageUploader({ onProcessed, onError, onStart, onProcess
     useEffect(() => {
         processFileRef.current = processFile;
     });
-
-    const openedReview = useRef<File | null>(null);
-    useEffect(() => {
-        if (!reviewFile || openedReview.current === reviewFile || isSending || isProcessing) return;
-        openedReview.current = reviewFile;
-        void processFileRef.current(reviewFile, true);
-    }, [reviewFile, isSending, isProcessing]);
 
     useEffect(() => {
         if (isProcessing || isSending) return;

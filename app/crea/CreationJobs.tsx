@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { AUTOPILOT_STOP_MESSAGES, type AutopilotStopReason } from '../../lib/event-autopilot';
 
 const endpoint = '/api/event-creation-jobs';
 const prefix = 'eventscanner:creation-job:';
@@ -12,10 +11,10 @@ type LocalJob = { id: string; secret: string; digest: string; createdAt: number;
 export type JobStatus = {
   id: string;
   status: 'queued' | 'processing' | 'review' | 'failed' | 'published';
-  canReview?: boolean;
   reason?: string;
-  events?: { index: number; status: string; slug?: string }[];
+  events?: { index: number; status: string; title: string; slug?: string }[];
 };
+type DisplayJob = Omit<JobStatus, 'status'> & { status: Exclude<JobStatus['status'], 'review'> };
 
 function localJobs(): LocalJob[] {
   const jobs: LocalJob[] = [];
@@ -75,19 +74,16 @@ export async function uploadCreationJob(input: File | string) {
   return result as JobStatus;
 }
 
-const messages: Record<JobStatus['status'], string> = {
+const messages: Record<Exclude<JobStatus['status'], 'review'>, string> = {
   queued: 'Fonte ricevuta. Evento in attesa di elaborazione.',
   processing: 'Evento in elaborazione.',
-  review: 'Revisione necessaria. Nessun evento pubblicato.',
   failed: 'Elaborazione non riuscita. Nessun evento pubblicato.',
   published: 'Pubblicazione completata.',
 };
 
-export default function CreationJobs({ update, onReview, onReviewLink, onJobUpdate, onStatusUnavailable, compact = false }: { update: number; onReview?: (file: File) => void; onReviewLink?: (url: string) => void; onJobUpdate?: (job: JobStatus) => void; onStatusUnavailable?: (unavailable: boolean) => void; compact?: boolean }) {
-  const [jobs, setJobs] = useState<JobStatus[]>([]);
+export default function CreationJobs({ update, onJobUpdate, onStatusUnavailable, compact = false }: { update: number; onJobUpdate?: (job: JobStatus) => void; onStatusUnavailable?: (unavailable: boolean) => void; compact?: boolean }) {
+  const [jobs, setJobs] = useState<DisplayJob[]>([]);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
-  const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [reviewError, setReviewError] = useState(false);
   const onJobUpdateRef = useRef(onJobUpdate);
   const onStatusUnavailableRef = useRef(onStatusUnavailable);
   useEffect(() => { onJobUpdateRef.current = onJobUpdate; }, [onJobUpdate]);
@@ -126,7 +122,7 @@ export default function CreationJobs({ update, onReview, onReviewLink, onJobUpda
         } catch { failed = true; }
       }));
       if (controller.signal.aborted) return;
-      setJobs(ids.flatMap(id => statuses.get(id) ?? []));
+      setJobs(ids.flatMap(id => statuses.get(id) ?? []).filter((job): job is DisplayJob => job.status !== 'review'));
       statuses.forEach(job => onJobUpdateRef.current?.(job));
       setStatusUnavailable(failed);
       onStatusUnavailableRef.current?.(failed);
@@ -142,25 +138,6 @@ export default function CreationJobs({ update, onReview, onReviewLink, onJobUpda
     };
   }, [update]);
 
-  async function review(id: string) {
-    setReviewError(false);
-    setLoadingId(id);
-    try {
-      const secret = localJobs().find(job => job.id === id)?.secret;
-      const response = await fetch(`${endpoint}/${id}?input=1`, {
-        headers: secret ? { 'X-Event-Job-Secret': secret } : undefined, cache: 'no-store', signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw new Error('input unavailable');
-      const file = await response.blob();
-      if (file.type === 'text/uri-list') onReviewLink?.(await file.text());
-      else onReview?.(new File([file], `locandina.${file.type.split('/')[1] || 'jpg'}`, { type: file.type }));
-    } catch {
-      setReviewError(true);
-    } finally {
-      setLoadingId(null);
-    }
-  }
-
   if (!jobs.length && !statusUnavailable) return null;
   if (compact) return (
     <aside className="editorial-container surface-panel p-4" aria-live="polite">
@@ -173,22 +150,13 @@ export default function CreationJobs({ update, onReview, onReviewLink, onJobUpda
     <section id="invii-in-background" className="surface-panel p-6 space-y-3" aria-labelledby="job-status-heading">
       <h2 id="job-status-heading" className="text-xl font-bold">Invii in background</h2>
       {statusUnavailable && <p role="status">Aggiornamento temporaneamente non disponibile. Riproviamo tra poco.</p>}
-      {reviewError && <p role="alert">La fonte non è più disponibile. Riprova con il link o la locandina originale.</p>}
       <ul className="space-y-4">
         {jobs.map(job => (
           <li key={job.id} className="space-y-2 border-b border-[var(--line)] pb-3 last:border-0">
             <p role="status" data-testid="creation-job-status">{messages[job.status]}</p>
-            {job.status === 'review' && job.reason && (
-              <p>{AUTOPILOT_STOP_MESSAGES[job.reason as AutopilotStopReason] ?? 'Controlla i dati e la copertina prima di pubblicare.'}</p>
-            )}
-            {job.events?.flatMap(({ slug, index }) => slug ? [
-              <Link key={index} className="mr-3 underline" href={`/events/${slug}`}>Apri evento {index + 1}</Link>,
+            {job.events?.flatMap(({ slug, title, index }) => slug ? [
+              <Link key={index} className="mr-3 underline" href={`/events/${slug}`}>Apri {title}</Link>,
             ] : [])}
-            {job.canReview && (
-              <button type="button" className="btn btn-outline btn-sm" disabled={loadingId !== null} onClick={() => void review(job.id)}>
-                {loadingId === job.id ? 'Carico la locandina…' : 'Rivedi manualmente'}
-              </button>
-            )}
           </li>
         ))}
       </ul>

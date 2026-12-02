@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { PrismaClient } from '@prisma/client';
+import { generateUniqueSlug } from './lib/slug-utils';
 
 dotenv.config();
 
@@ -55,6 +56,71 @@ export default defineConfig({
           await (prisma as any).emailVerificationToken.create({
             data: { email, tokenHash, expiresAt: new Date(Date.now() + 60 * 60 * 1000) },
           });
+          return null;
+        },
+        async 'db:seedRelatedViewEvents'({ withBothSections }: { withBothSections: boolean }) {
+          const suffix = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+          const date = '2000-01-01';
+          const category = `related-view-${suffix}`;
+          const ids = await prisma.$transaction(async transaction => {
+            const primary = await transaction.event.create({
+              data: {
+                title: `Evento test correlati ${suffix}`,
+                description: 'Evento principale per il test delle viste correlate.',
+                date,
+                time: '18:00',
+                location: `Primary-${suffix}`,
+                organizer: 'Organizzatore test',
+                category,
+                price: 'Gratis',
+                rawText: 'Evento di test.',
+              },
+            });
+            const relatedIds: number[] = [];
+            const count = withBothSections ? 4 : 0;
+            for (let index = 0; index < count; index += 1) {
+              const related = await transaction.event.create({
+                data: {
+                  title: `Evento correlato ${suffix} ${index + 1}`,
+                  description: 'Evento correlato per il test delle viste.',
+                  date,
+                  time: `${String(19 + index).padStart(2, '0')}:00`,
+                  location: `Related-${suffix}`,
+                  organizer: 'Organizzatore test',
+                  category: withBothSections ? category : `unrelated-${suffix}`,
+                  price: 'Gratis',
+                  rawText: 'Evento di test.',
+                },
+              });
+              relatedIds.push(related.id);
+            }
+            const similar = await transaction.event.create({
+              data: {
+                title: `Evento simile ${suffix}`,
+                description: 'Evento simile per il test delle viste.',
+                date: '2099-12-30',
+                time: '18:00',
+                location: `Related-${suffix}`,
+                organizer: 'Organizzatore test',
+                category,
+                price: 'Gratis',
+                rawText: 'Evento di test.',
+              },
+            });
+            relatedIds.push(similar.id);
+            return [primary.id, ...relatedIds];
+          });
+          const primary = await prisma.event.findUniqueOrThrow({ where: { id: ids[0] } });
+          return {
+            path: `/events/${generateUniqueSlug(primary.title, primary.id)}`,
+            ids,
+          };
+        },
+        async 'db:deleteRelatedViewEvents'(ids: number[]) {
+          if (!Array.isArray(ids) || !ids.every(Number.isSafeInteger)) {
+            throw new Error('Expected an array of event IDs');
+          }
+          await prisma.event.deleteMany({ where: { id: { in: ids } } });
           return null;
         },
       });

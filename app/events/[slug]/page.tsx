@@ -10,6 +10,7 @@ import { TransitionLink } from '../../components/TransitionLink';
 import PageHeading from '../../components/PageHeading';
 import EventCategoryBadge from '../../components/EventCategoryBadge';
 import EventPreview from '../../components/EventPreview';
+import RelatedEvents from '../../components/RelatedEvents';
 import { prisma } from '../../lib/prisma';
 import FavoriteButton from '../../components/FavoriteButton';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -319,59 +320,46 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                         </div>
                     </div>
 
-                    {sameDayEvents.length > 0 && (
-                    <div className="event-related-section surface-panel p-5 md:p-8 w-full max-w-full">
-                            <h2 id="same-day-events-heading" className="text-3xl font-black tracking-[-0.06em] mb-6">Altri Eventi dello Stesso Giorno</h2>
-                            <div role="region" aria-labelledby="same-day-events-heading" tabIndex={0} className="grid grid-flow-col auto-cols-[75%] sm:auto-cols-[43%] lg:auto-cols-[21%] gap-5 overflow-x-auto overscroll-x-contain pt-1 pb-4">
-                                {sameDayEvents.map((sameDayEvent) => (
-                                    <EventPreview
-                                        key={sameDayEvent.id}
-                                        eventId={sameDayEvent.id}
-                                        href={`/events/${generateUniqueSlug(sameDayEvent.title, sameDayEvent.id)}`}
-                                        title={sameDayEvent.title}
-                                        imageUrl={sameDayEvent.imageUrl}
-                                        imageUrls={getPreviewImageUrls(sameDayEvent)}
-                                        description={sameDayEvent.description}
-                                        date={sameDayEvent.date}
-                                        time={sameDayEvent.time}
-                                        location={sameDayEvent.location}
-                                        organizer={sameDayEvent.organizer}
-                                        category={sameDayEvent.category}
-                                        price={sameDayEvent.price}
-                                        showFavorite={false}
-                                        imageSizes="(min-width: 1024px) 21vw, (min-width: 640px) 43vw, 75vw"
-                                    />
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {similarEvents.length > 0 && (
-                        <div className="event-related-section surface-panel p-5 md:p-8 w-full max-w-full">
-                            <h2 id="similar-events-heading" className="text-3xl font-black tracking-[-0.06em] mb-6">Eventi Simili</h2>
-                            <div role="region" aria-labelledby="similar-events-heading" tabIndex={0} className="grid grid-flow-col auto-cols-[75%] sm:auto-cols-[43%] lg:auto-cols-[21%] gap-5 overflow-x-auto overscroll-x-contain pt-1 pb-4">
-                                {similarEvents.map((similarEvent) => (
-                                    <EventPreview
-                                        key={similarEvent.id}
-                                        eventId={similarEvent.id}
-                                        href={`/events/${generateUniqueSlug(similarEvent.title, similarEvent.id)}`}
-                                        title={similarEvent.title}
-                                        imageUrl={similarEvent.imageUrl}
-                                        imageUrls={getPreviewImageUrls(similarEvent)}
-                                        description={similarEvent.description}
-                                        date={similarEvent.date}
-                                        time={similarEvent.time}
-                                        location={similarEvent.location}
-                                        organizer={similarEvent.organizer}
-                                        category={similarEvent.category}
-                                        price={similarEvent.price}
-                                        showFavorite={false}
-                                        imageSizes="(min-width: 1024px) 21vw, (min-width: 640px) 43vw, 75vw"
-                                    />
-                                ))}
-                            </div>
-                        </div>
-                    )}
+                    <RelatedEvents
+                        sameDayEvents={sameDayEvents.map((sameDayEvent) => (
+                            <EventPreview
+                                key={sameDayEvent.id}
+                                eventId={sameDayEvent.id}
+                                href={`/events/${generateUniqueSlug(sameDayEvent.title, sameDayEvent.id)}`}
+                                title={sameDayEvent.title}
+                                imageUrl={sameDayEvent.imageUrl}
+                                imageUrls={getPreviewImageUrls(sameDayEvent)}
+                                description={sameDayEvent.description}
+                                date={sameDayEvent.date}
+                                time={sameDayEvent.time}
+                                location={sameDayEvent.location}
+                                organizer={sameDayEvent.organizer}
+                                category={sameDayEvent.category}
+                                price={sameDayEvent.price}
+                                showFavorite={false}
+                                imageSizes="(min-width: 1024px) 21vw, (min-width: 640px) 43vw, 40vw"
+                            />
+                        ))}
+                        similarEvents={similarEvents.map((similarEvent) => (
+                            <EventPreview
+                                key={similarEvent.id}
+                                eventId={similarEvent.id}
+                                href={`/events/${generateUniqueSlug(similarEvent.title, similarEvent.id)}`}
+                                title={similarEvent.title}
+                                imageUrl={similarEvent.imageUrl}
+                                imageUrls={getPreviewImageUrls(similarEvent)}
+                                description={similarEvent.description}
+                                date={similarEvent.date}
+                                time={similarEvent.time}
+                                location={similarEvent.location}
+                                organizer={similarEvent.organizer}
+                                category={similarEvent.category}
+                                price={similarEvent.price}
+                                showFavorite={false}
+                                imageSizes="(min-width: 1024px) 21vw, (min-width: 640px) 43vw, 40vw"
+                            />
+                        ))}
+                    />
                 </div>
             </div>
         </div>

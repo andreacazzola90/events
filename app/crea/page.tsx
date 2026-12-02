@@ -109,6 +109,7 @@ export default function CreaEvento() {
     const [jobsUpdate, setJobsUpdate] = useState(0);
     const [activeJob, setActiveJob] = useState<{ id?: string; status: 'sending' | 'queued' | 'processing' } | null>(null);
     const [jobStatusUnavailable, setJobStatusUnavailable] = useState(false);
+    const [jobDone, setJobDone] = useState(false);
     const [completed, setCompleted] = useState<{ events: { slug: string; title: string }[]; count: number } | null>(null);
     const autoPublishRef = useRef(true);
     const [autopilot, setAutopilot] = useState<AutopilotState | null>(null);
@@ -655,6 +656,7 @@ export default function CreaEvento() {
                 count: Math.max(1, published.length),
             });
             setActiveJob(null);
+            setJobDone(true);
         } else if (job.status === 'review' || job.status === 'failed') {
             setActiveJob(null);
         } else if (job.status !== activeJob.status) {
@@ -919,21 +921,28 @@ export default function CreaEvento() {
                     ))}
                 </section>
             )}
-            {activeJob?.status === 'sending' && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+            {(activeJob || jobDone) && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white p-4">
                     <section className="surface-panel w-full max-w-sm p-6 text-center shadow-xl" role="status" aria-live="polite" data-testid="creation-upload-loader">
-                        <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin motion-reduce:animate-none text-[#b9432b]" aria-hidden="true" />
-                        <p className="font-semibold">Caricamento in corso</p>
-                        <p>Sto inviando la fonte. Attendi la conferma prima di lasciare la pagina.</p>
+                        {jobDone ? (
+                            <>
+                                <CheckCircle2 className="mx-auto mb-4 h-12 w-12 text-green-600" aria-hidden="true" data-testid="creation-upload-done" />
+                                <p className="font-semibold mb-4">Evento caricato sul server</p>
+                                <Link href="/" className="btn btn-primary inline-block">Torna alla homepage</Link>
+                            </>
+                        ) : (
+                            <>
+                                <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin motion-reduce:animate-none text-[#b9432b]" aria-hidden="true" />
+                                <p className="font-semibold">{activeJob?.status === 'sending' ? 'Caricamento in corso' : 'Elaborazione in corso'}</p>
+                                <p>{activeJob?.status === 'sending'
+                                    ? 'Sto inviando la fonte. Attendi la conferma.'
+                                    : jobStatusUnavailable
+                                        ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco.'
+                                        : 'Fonte ricevuta, sto creando l’evento.'}</p>
+                            </>
+                        )}
                     </section>
                 </div>
-            )}
-            {activeJob && activeJob.status !== 'sending' && (
-                <section className="editorial-container surface-panel p-6" role="status">
-                    <p>{jobStatusUnavailable
-                            ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco; il tuo invio è stato ricevuto.'
-                            : 'Fonte ricevuta, evento in elaborazione. Puoi lasciare questa pagina.'}</p>
-                </section>
             )}
         </>
     );

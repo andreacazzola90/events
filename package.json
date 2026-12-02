@@ -8,6 +8,7 @@
     "vercel-build": "prisma migrate deploy && next build",
     "start": "next start",
     "lint": "eslint",
+    "instagram:stories": "node --experimental-strip-types scripts/instagram-stories.mts",
     "cypress:open": "cypress open",
     "cypress:run": "cypress run",
     "test:e2e": "cypress run",
@@ -68,6 +69,7 @@
     "daisyui": "^5.5.18",
     "eslint": "^9.39.3",
     "eslint-config-next": "^16.1.6",
+    "playwright": "^1.58.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

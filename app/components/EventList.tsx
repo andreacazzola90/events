@@ -143,6 +143,18 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
   const [quickDateFilter, setQuickDateFilter] =
     useState<QuickDateFilter>("today");
   const [visibleCount, setVisibleCount] = useState(12);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const updateFilterUrl = (changes: Record<string, string>, replace = false) => {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.href !== window.location.href) {
+      window.history[replace ? "replaceState" : "pushState"](null, "", url);
+    }
+  };
 
   const fetchEvents = useCallback(async () => {
     setLoading(true);
@@ -181,6 +193,33 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
   }, [fetchEvents, initialToday, mode, quickDateFilter]);
 
   useEffect(() => {
+    if (mode !== "full") return;
+
+    const restoreFilters = () => {
+      const params = new URLSearchParams(window.location.search);
+      const selectedCategory = params.get("category") ?? "";
+      const dateFilter = params.get("date");
+      const from = params.get("dateFrom") ?? "";
+      const to = params.get("dateTo") ?? "";
+      setSearch(params.get("search") ?? "");
+      setCategory(STANDARD_CATEGORIES.includes(selectedCategory) ? selectedCategory : "");
+      setDateFrom(from);
+      setDateTo(to);
+      setFullDateFilter(
+        from || to || dateFilter === "custom" ? "custom" :
+          dateFilter === "today" || dateFilter === "tomorrow" || dateFilter === "weekend" || dateFilter === "week"
+            ? dateFilter : "upcoming",
+      );
+      setOrganizerFilter(params.get("organizer") ?? "");
+      if (from || to || params.get("organizer")) setFiltersOpen(true);
+    };
+
+    restoreFilters();
+    window.addEventListener("popstate", restoreFilters);
+    return () => window.removeEventListener("popstate", restoreFilters);
+  }, [mode]);
+
+  useEffect(() => {
     // Carica i preferiti iniziali per l'utente loggato (se presente)
     const fetchFavorites = async () => {
       try {
@@ -198,9 +237,10 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
     // Controlla il parametro refresh solo al mount
     const refresh = new URLSearchParams(window.location.search).get("refresh");
     if (refresh) {
-      window.history.replaceState({}, "", "/");
+      if (mode === "full") updateFilterUrl({ refresh: "" }, true);
+      else window.history.replaceState({}, "", "/");
     }
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     if (mode === "quick") {
@@ -304,8 +344,6 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
     mode,
   ]);
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
-
   const handleFavoriteToggleLocal = (eventId: number, newValue: boolean) => {
     setFavoriteIds((prev) => {
       const next = new Set(prev);
@@ -369,7 +407,10 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
                 type="search"
                 placeholder="Cerca eventi per titolo, descrizione o luogo"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  updateFilterUrl({ search: event.target.value }, true);
+                }}
                 aria-label="Cerca eventi"
                 className="min-w-0 w-full py-2.5 text-sm text-black placeholder-black/40 focus:outline-none"
               />
@@ -380,7 +421,10 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
               <select
                 id="event-category-filter"
                 value={category}
-                onChange={(event) => setCategory(event.target.value)}
+                onChange={(event) => {
+                  setCategory(event.target.value);
+                  updateFilterUrl({ category: event.target.value });
+                }}
                 aria-label="Categoria"
                 className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-black focus:outline-none"
               >
@@ -392,7 +436,7 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
             </label>
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-black/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 border-t border-black/10 pt-3 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-stretch">
             <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label="Periodo eventi">
               {([
                 { value: "upcoming", label: "Prossimi" },
@@ -409,6 +453,7 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
                     setFullDateFilter(option.value);
                     setDateFrom("");
                     setDateTo("");
+                    updateFilterUrl({ date: option.value === "upcoming" ? "" : option.value, dateFrom: "", dateTo: "" });
                   }}
                   className={`border px-3 py-2 text-xs font-bold transition-colors ${fullDateFilter === option.value ? "border-black bg-black text-white" : "border-black/20 bg-white text-black hover:border-black"}`}
                 >
@@ -436,6 +481,7 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
                     setDateFrom("");
                     setDateTo("");
                     setFullDateFilter("upcoming");
+                    updateFilterUrl({ search: "", category: "", organizer: "", dateFrom: "", dateTo: "", date: "" });
                   }}
                   className="whitespace-nowrap text-sm font-semibold text-red-700 underline underline-offset-4"
                 >
@@ -452,7 +498,11 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
                 <input
                   type="date"
                   value={dateFrom}
-                  onChange={(event) => { setDateFrom(event.target.value); setFullDateFilter("custom"); }}
+                  onChange={(event) => {
+                    setDateFrom(event.target.value);
+                    setFullDateFilter("custom");
+                    updateFilterUrl({ dateFrom: event.target.value, date: "custom" });
+                  }}
                   min={new Date().toISOString().slice(0, 10)}
                   aria-label="Data di inizio"
                   className="w-full border border-black/20 bg-white px-3 py-2.5 text-sm text-black focus:border-black focus:outline-none"
@@ -463,7 +513,11 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
                 <input
                   type="date"
                   value={dateTo}
-                  onChange={(event) => { setDateTo(event.target.value); setFullDateFilter("custom"); }}
+                  onChange={(event) => {
+                    setDateTo(event.target.value);
+                    setFullDateFilter("custom");
+                    updateFilterUrl({ dateTo: event.target.value, date: "custom" });
+                  }}
                   min={dateFrom || new Date().toISOString().slice(0, 10)}
                   aria-label="Data di fine"
                   className="w-full border border-black/20 bg-white px-3 py-2.5 text-sm text-black focus:border-black focus:outline-none"
@@ -475,7 +529,10 @@ export default function EventList({ mode = "full", initialEvents, initialToday }
                   type="search"
                   placeholder="Nome organizzatore"
                   value={organizerFilter}
-                  onChange={(event) => setOrganizerFilter(event.target.value)}
+                  onChange={(event) => {
+                    setOrganizerFilter(event.target.value);
+                    updateFilterUrl({ organizer: event.target.value }, true);
+                  }}
                   aria-label="Organizzatore"
                   className="w-full border border-black/20 bg-white px-3 py-2.5 text-sm text-black placeholder-black/40 focus:border-black focus:outline-none"
                 />

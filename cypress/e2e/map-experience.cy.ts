@@ -127,4 +127,65 @@ describe("Events page unified search", () => {
     cy.get("#event-location-filter").should("not.exist");
     cy.contains(".event-card-media span", "cultura").find("svg").should("be.visible");
   });
+
+  it("lays out the desktop period buttons horizontally", () => {
+    cy.viewport(1280, 720);
+    cy.get('[aria-label="Periodo eventi"] button').then(($buttons) => {
+      expect($buttons[1].getBoundingClientRect().left).to.be.greaterThan($buttons[0].getBoundingClientRect().left);
+      expect($buttons[1].getBoundingClientRect().top).to.equal($buttons[0].getBoundingClientRect().top);
+    });
+  });
+
+  it("shares filters, restores them on reload and supports browser history", () => {
+    cy.visit("/eventi?campaign=test");
+    cy.wait("@events");
+    cy.contains("button", "Weekend").click();
+    cy.get("#event-category-filter").select("musica");
+    cy.get("input[aria-label='Cerca eventi']").type("Concerto");
+    cy.contains("button", "Altri filtri").click();
+    cy.get("input[aria-label='Organizzatore']").type("Comune");
+    cy.location("search").should("include", "campaign=test")
+      .and("include", "date=weekend")
+      .and("include", "category=musica")
+      .and("include", "search=Concerto")
+      .and("include", "organizer=Comune");
+    cy.get(".event-card").should("have.length", 1).and("contain", "Concerto in piazza");
+    cy.reload();
+    cy.wait("@events");
+    cy.get("input[aria-label='Cerca eventi']").should("have.value", "Concerto");
+    cy.get("#event-category-filter").should("have.value", "musica");
+    cy.get("input[aria-label='Organizzatore']").should("have.value", "Comune");
+    cy.contains("button", "Weekend").should("have.attr", "aria-pressed", "true");
+    cy.get(".event-card").should("have.length", 1).and("contain", "Concerto in piazza");
+
+    cy.contains("button", "Oggi").click();
+    cy.go("back");
+    cy.contains("button", "Weekend").should("have.attr", "aria-pressed", "true");
+    cy.get(".event-card").should("have.length", 1);
+    cy.contains("button", "Azzera filtri").click();
+    cy.location("search").should("eq", "?campaign=test");
+    cy.get(".event-card").should("have.length", 2);
+  });
+
+  it("restores shared custom dates and clears them when choosing a period", () => {
+    cy.visit("/eventi?dateFrom=2026-10-24&dateTo=2026-10-24&organizer=Cultura");
+    cy.wait("@events");
+    cy.get("input[aria-label='Data di inizio']").should("have.value", "2026-10-24");
+    cy.get("input[aria-label='Data di fine']").should("have.value", "2026-10-24");
+    cy.get("input[aria-label='Organizzatore']").should("have.value", "Cultura");
+    cy.get(".event-card").should("have.length", 1).and("contain", "Mostra fotografica");
+    cy.get("input[aria-label='Data di inizio']").clear({ force: true }).type("2026-10-17", { force: true });
+    cy.get("input[aria-label='Data di fine']").clear({ force: true }).type("2026-10-25", { force: true });
+    cy.location("search").should("include", "date=custom")
+      .and("include", "dateFrom=2026-10-17")
+      .and("include", "dateTo=2026-10-25");
+    cy.reload();
+    cy.wait("@events");
+    cy.get("input[aria-label='Data di inizio']").should("have.value", "2026-10-17");
+    cy.get("input[aria-label='Data di fine']").should("have.value", "2026-10-25");
+    cy.contains("button", "Weekend").click();
+    cy.location("search").should("include", "date=weekend")
+      .and("not.include", "dateFrom")
+      .and("not.include", "dateTo");
+  });
 });

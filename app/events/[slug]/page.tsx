@@ -321,8 +321,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
 
                     {sameDayEvents.length > 0 && (
                     <div className="event-related-section surface-panel p-5 md:p-8 w-full max-w-full">
-                            <h2 className="text-3xl font-black tracking-[-0.06em] mb-6">Altri Eventi dello Stesso Giorno</h2>
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-8">
+                            <h2 id="same-day-events-heading" className="text-3xl font-black tracking-[-0.06em] mb-6">Altri Eventi dello Stesso Giorno</h2>
+                            <div role="region" aria-labelledby="same-day-events-heading" tabIndex={0} className="grid grid-flow-col auto-cols-[75%] sm:auto-cols-[43%] lg:auto-cols-[21%] gap-5 overflow-x-auto overscroll-x-contain pt-1 pb-4">
                                 {sameDayEvents.map((sameDayEvent) => (
                                     <EventPreview
                                         key={sameDayEvent.id}
@@ -339,7 +339,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                                         category={sameDayEvent.category}
                                         price={sameDayEvent.price}
                                         showFavorite={false}
-                                        imageSizes="(min-width: 1024px) 25vw, 50vw"
+                                        imageSizes="(min-width: 1024px) 21vw, (min-width: 640px) 43vw, 75vw"
                                     />
                                 ))}
                             </div>
@@ -348,8 +348,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
 
                     {similarEvents.length > 0 && (
                         <div className="event-related-section surface-panel p-5 md:p-8 w-full max-w-full">
-                            <h2 className="text-3xl font-black tracking-[-0.06em] mb-6">Eventi Simili</h2>
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-8">
+                            <h2 id="similar-events-heading" className="text-3xl font-black tracking-[-0.06em] mb-6">Eventi Simili</h2>
+                            <div role="region" aria-labelledby="similar-events-heading" tabIndex={0} className="grid grid-flow-col auto-cols-[75%] sm:auto-cols-[43%] lg:auto-cols-[21%] gap-5 overflow-x-auto overscroll-x-contain pt-1 pb-4">
                                 {similarEvents.map((similarEvent) => (
                                     <EventPreview
                                         key={similarEvent.id}
@@ -366,7 +366,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                                         category={similarEvent.category}
                                         price={similarEvent.price}
                                         showFavorite={false}
-                                        imageSizes="(min-width: 1024px) 25vw, 50vw"
+                                        imageSizes="(min-width: 1024px) 21vw, (min-width: 640px) 43vw, 75vw"
                                     />
                                 ))}
                             </div>

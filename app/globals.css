@@ -1438,14 +1438,6 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .events-filter-sidebar [aria-label="Periodo eventi"] {
-    flex-direction: column;
-  }
-
-  .events-filter-sidebar [aria-label="Periodo eventi"] button {
-    width: 100%;
-  }
-
   .events-filter-sidebar #advanced-event-filters {
     grid-template-columns: minmax(0, 1fr);
   }

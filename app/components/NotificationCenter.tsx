@@ -108,6 +108,7 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
   };
 
   const markAllRead = async () => {
+    requestVersion.current += 1;
     setActionError("");
     try {
       const response = await fetch("/api/notifications/read-all", { method: "PATCH" });
@@ -186,18 +187,27 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
                         <time className="mt-2 block text-xs text-black/50" dateTime={notification.createdAt}>
                           {new Date(notification.createdAt).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}
                         </time>
-                        {isInternalHref(notification.href, notification.category) && (
-                          <Link href={notification.href} onClick={() => {
-                            if (!notification.readAt) void markRead(notification.id);
-                          }} className="mt-2 inline-block text-xs font-semibold text-[#a33f24] underline">
-                            Apri
-                          </Link>
-                        )}
-                        {!notification.readAt && (
-                          <button type="button" onClick={() => void markRead(notification.id)} className="ml-3 mt-2 text-xs font-semibold text-black/60 underline">
-                            Segna come letta
-                          </button>
-                        )}
+                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                          {isInternalHref(notification.href, notification.category) && (
+                            <Link href={notification.href} onClick={() => {
+                              if (!notification.readAt) void markRead(notification.id);
+                            }} className="inline-flex min-h-9 items-center text-sm font-semibold text-[#a33f24] underline">
+                              {notification.category === "creation" && notification.title === "Serve una revisione" ? "Rivedi evento" : "Apri"}
+                            </Link>
+                          )}
+                          {!notification.readAt ? (
+                            <button
+                              type="button"
+                              data-testid="notification-mark-read"
+                              onClick={() => void markRead(notification.id)}
+                              className="inline-flex min-h-9 items-center text-sm font-semibold text-black/70 underline"
+                            >
+                              Segna come letta
+                            </button>
+                          ) : (
+                            <span className="text-xs text-black/50">Letta</span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </li>

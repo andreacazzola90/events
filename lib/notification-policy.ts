@@ -25,8 +25,8 @@ export function creationNotificationSourceKey(jobId: string, status: Notificatio
 }
 
 export function creationNotificationHref(publishedSlug: string | null, reviewDraftSlug: string | null): string | null {
-  if (publishedSlug) return `/events/${publishedSlug}`;
   if (reviewDraftSlug) return `/events/${reviewDraftSlug}/edit`;
+  if (publishedSlug) return `/events/${publishedSlug}`;
   return null;
 }
 

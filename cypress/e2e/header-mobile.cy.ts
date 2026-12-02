@@ -123,6 +123,54 @@ describe('Mobile header', () => {
       .should('have.attr', 'href', '/events/review-event-42/edit');
   });
 
+  it('offers a review destination and a per-notification read action', () => {
+    cy.intercept('GET', '/api/auth/session', {
+      body: {
+        user: { id: '7', name: 'Test User', email: 'test@example.com' },
+        expires: '2099-01-01T00:00:00.000Z',
+      },
+    });
+    cy.intercept('GET', '/api/notifications', {
+      body: {
+        notifications: [{
+          id: 'review-notification',
+          category: 'creation',
+          title: 'Serve una revisione',
+          message: 'Controlla questo evento.',
+          href: '/events/review-event-42/edit',
+          createdAt: '2026-12-02T12:00:00.000Z',
+          readAt: null,
+        }, {
+          id: 'review-without-link',
+          category: 'creation',
+          title: 'Serve una revisione',
+          message: 'Controlla questa fonte.',
+          href: null,
+          createdAt: '2026-12-02T11:00:00.000Z',
+          readAt: null,
+        }],
+        unreadCount: 2,
+      },
+    });
+    cy.intercept('PATCH', '/api/notifications/review-notification', { body: { success: true } }).as('markRead');
+    cy.intercept('PATCH', '/api/notifications/review-without-link', { body: { success: true } }).as('markReadWithoutLink');
+    cy.visit('/');
+    cy.get('button[aria-label^="Notifiche"]').click();
+    cy.get('#notification-center-panel').within(() => {
+      cy.contains('a', 'Rivedi evento').should('have.attr', 'href', '/events/review-event-42/edit');
+      cy.get('li').first().find('[data-testid="notification-mark-read"]').click();
+    });
+    cy.wait('@markRead');
+    cy.get('#notification-center-panel').within(() => {
+      cy.get('li').first().contains('Letta').should('be.visible');
+      cy.get('li').eq(1).find('a').should('not.exist');
+      cy.get('li').eq(1).find('[data-testid="notification-mark-read"]').click();
+    });
+    cy.wait('@markReadWithoutLink');
+    cy.get('#notification-center-panel li').eq(1).contains('Letta').should('be.visible');
+    cy.get('button[aria-controls="notification-center-panel"]').should('have.attr', 'aria-label', 'Notifiche');
+  });
+
   it('closes on navigation and when switching to desktop', () => {
     cy.viewport(390, 844);
     cy.visit('/');

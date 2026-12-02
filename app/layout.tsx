@@ -14,6 +14,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { appBuildInfo } from "../lib/build-info";
 import { getSiteUrl, siteUrl } from "../lib/site-url";
 import { getWebSiteJsonLd, isPublicIndexingAllowed, serializeJsonLd } from "../lib/seo-metadata";
+import CreationJobNotice from "./components/CreationJobNotice";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -133,6 +134,7 @@ export default function RootLayout({
             <LoadingIndicator />
             <Header />
             <main className="app-main min-h-screen">
+              <CreationJobNotice />
               <PageTransitionWrapper>{children}</PageTransitionWrapper>
             </main>
             <Footer

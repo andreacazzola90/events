@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { prisma } from '@/lib/prisma';
 import { jobOwnerId, jobResponse } from '../../../lib/event-creation-job-access';
 import { canReadJob, JOB_HISTORY_TTL_MS, JOB_INPUT_TTL_MS, jobHash, MAX_JOB_IMAGE_BYTES, validJobId, validJobSecret } from '../../../lib/event-creation-job-policy';
+import { validatePublicScanUrl } from '../../../lib/pdf-url';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -42,18 +43,28 @@ export async function POST(request: NextRequest) {
   const secret = request.headers.get('x-event-job-secret') ?? '';
   const mimeType = request.headers.get('content-type')?.toLowerCase() ?? '';
   if (!validJobId(id) || !validJobSecret(secret)) return jobResponse({ error: 'Richiesta non valida.' }, 400);
-  if (!Object.hasOwn(formats, mimeType)) return jobResponse({ error: 'Usa una locandina JPEG, PNG, GIF o WebP.' }, 415);
+  const isLink = mimeType === 'text/uri-list';
+  if (!isLink && !Object.hasOwn(formats, mimeType)) return jobResponse({ error: 'Usa un link o una locandina JPEG, PNG, GIF o WebP.' }, 415);
   if (Number(request.headers.get('content-length')) > MAX_JOB_IMAGE_BYTES) {
-    return jobResponse({ error: 'La pubblicazione in background accetta immagini fino a 4 MB. Puoi usare la revisione manuale.' }, 413);
+    return jobResponse({ error: 'La pubblicazione in background accetta immagini fino a 4 MB.' }, 413);
   }
   try {
     const ownerId = await jobOwnerId();
     const bytes = await readBounded(request);
     if (!bytes) return jobResponse({ error: 'Immagine troppo grande per la pubblicazione in background.' }, 413);
-    const image = await sharp(bytes, { limitInputPixels: 16_000_000 }).metadata().catch(() => null);
-    if (!image || image.format !== formats[mimeType] || !image.width || !image.height ||
-        Math.min(image.width, image.height) < 32 || Math.max(image.width, image.height) > 4000 || (image.pages ?? 1) > 1) {
-      return jobResponse({ error: 'Locandina non valida: usa un’immagine statica fra 32 e 4000 pixel per lato.' }, 422);
+    if (isLink) {
+      if (bytes.length > 8192) return jobResponse({ error: 'Link troppo lungo.' }, 413);
+      try {
+        await validatePublicScanUrl(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      } catch (error) {
+        return jobResponse({ error: error instanceof Error ? error.message : 'Link non valido.' }, 400);
+      }
+    } else {
+      const image = await sharp(bytes, { limitInputPixels: 16_000_000 }).metadata().catch(() => null);
+      if (!image || image.format !== formats[mimeType] || !image.width || !image.height ||
+          Math.min(image.width, image.height) < 32 || Math.max(image.width, image.height) > 4000 || (image.pages ?? 1) > 1) {
+        return jobResponse({ error: 'Locandina non valida: usa un’immagine statica fra 32 e 4000 pixel per lato.' }, 422);
+      }
     }
     const now = new Date();
     const inputHash = jobHash(bytes);
@@ -89,7 +100,7 @@ export async function POST(request: NextRequest) {
       return { code: 202, status: 'queued' };
     });
     if (result.code !== 202) {
-      const error = result.code === 429 ? 'Troppe richieste: riprova più tardi o usa la revisione manuale.' : 'Richiesta non disponibile.';
+      const error = result.code === 429 ? 'Troppe richieste: riprova più tardi.' : 'Richiesta non disponibile.';
       return jobResponse({ error }, result.code, result.code === 429 ? { 'Retry-After': '60' } : undefined);
     }
     if (result.status === 'queued' || result.status === 'processing') {

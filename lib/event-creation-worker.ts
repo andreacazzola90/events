@@ -12,12 +12,14 @@ import { findDuplicateEvent, lockEventDates } from './event-duplicates';
 import { generateUniqueSlug } from './slug-utils';
 import { getAutopilotDecision } from './event-autopilot';
 import { extractEventSections } from './poster-sections';
-import { toIsoDate } from './event-utils';
+import { normalizeCategory, normalizePrice, toIsoDate } from './event-utils';
 import { getEventStartTime } from './event-display';
 import { geocodeLocation } from './geocoding';
 import { invalidatePublicEvents } from './public-event-cache';
 import { JOB_HISTORY_TTL_MS, JOB_LEASE_MS, MAX_JOB_ATTEMPTS, jobHash, retryJobAt } from './event-creation-job-policy';
 import { savePosterFingerprint } from './poster-fingerprint';
+import type { EventData } from '../app/types/event';
+import { parseEventSeoFields } from './event-seo-fields';
 
 type JobEvent = { index: number; status: 'published' | 'duplicate' | 'review'; eventId?: number; slug?: string; seriesSlug?: string };
 export type JobOutcome = { reason?: string; events: JobEvent[] };
@@ -87,6 +89,10 @@ function isRealDate(date: string) {
 }
 
 async function processJob(job: Claim, signal: AbortSignal) {
+  if (job.mimeType === 'text/uri-list') {
+    await processLinkJob(job, signal);
+    return;
+  }
   const input = new File([new Uint8Array(job.input!)], 'locandina', { type: job.mimeType });
   const fingerprint = jobHash(job.input!);
   const { crop, reason } = await verifyPosterCover(input, job.ownerId ?? undefined, signal);
@@ -167,6 +173,69 @@ async function processJob(job: Claim, signal: AbortSignal) {
       }, seriesTitle, tx);
       await savePosterFingerprint(tx, event.id, fingerprint);
       results.push({ index, status: 'published', eventId: event.id, slug: generateUniqueSlug(event.title, event.id), ...(seriesSlug ? { seriesSlug } : {}) });
+    }
+    signal.throwIfAborted();
+    await finish(tx, job, 'published', { events: results });
+  }, { timeout: 15_000 });
+}
+
+async function processLinkJob(job: Claim, signal: AbortSignal) {
+  const { validatePublicScanUrl } = await import('./pdf-url');
+  const url = await validatePublicScanUrl(new TextDecoder().decode(job.input!));
+  signal.throwIfAborted();
+  let candidates: EventData[];
+  let needsReview = false;
+  if (url.pathname.toLowerCase().endsWith('.pdf')) {
+    const [{ downloadPublicPdf }, { processPdfEventDocument }] = await Promise.all([
+      import('./pdf-download'), import('./pdf-event-processing'),
+    ]);
+    const result = await processPdfEventDocument(await downloadPublicPdf(url, signal), url.toString());
+    candidates = result.events;
+    needsReview = result.debug.pdfTextSummarized || result.debug.scanStatus !== 'completed';
+  } else {
+    const { processEventLink } = await import('./event-processor');
+    candidates = (await processEventLink(url.toString())).events;
+  }
+  signal.throwIfAborted();
+  const events = candidates.map(event => ({
+    ...event,
+    date: toIsoDate(event.date),
+    time: getEventStartTime(event.time) || '',
+    location: (event.location || '').replace(/\s+/g, ' ').trim(),
+  }));
+  const review = (reason: string) => finish(prisma, job, 'review', {
+    reason, events: events.map((_, index) => ({ index, status: 'review' })),
+  });
+  const decision = getAutopilotDecision({
+    events, needsReview: needsReview || events.length > 30, duplicates: [],
+    duplicatesChecked: true, cropStatus: 'unchanged', sectionsPending: false,
+  });
+  if (decision.action === 'stop') return review(decision.reason);
+  if (events.some(event => !isRealDate(event.date))) return review('missing-data');
+  const seoFields = events.map(parseEventSeoFields);
+  if (seoFields.some(result => !result.ok)) return review('invalid-data');
+  const duplicates = await Promise.all(events.map(event => findDuplicateEvent(event)));
+  if (duplicates.some(Boolean)) return review('duplicate');
+  const locations = new Map<string, Awaited<ReturnType<typeof geocodeLocation>>>();
+  for (const location of new Set(events.map(event => event.location))) {
+    signal.throwIfAborted();
+    locations.set(location, await geocodeLocation(location));
+  }
+  await prisma.$transaction(async tx => {
+    await lockEventDates(tx, events.map(event => event.date));
+    const results: JobEvent[] = [];
+    for (const [index, event] of events.entries()) {
+      if (await findDuplicateEvent(event, tx)) throw new ImageScanError('duplicate', 422, 'duplicate');
+      const seo = seoFields[index];
+      if (!seo.ok) throw new Error('invalid-event-data');
+      const { event: saved, seriesSlug } = await createEventWithSeries({
+        title: event.title, description: event.description, date: event.date, time: event.time,
+        location: event.location, organizer: event.organizer, category: normalizeCategory(event.category),
+        price: normalizePrice(event.price), sourceUrl: event.sourceUrl || url.toString(), rawText: '',
+        imageUrl: event.imageUrl || null, origin: 'user', createdById: job.ownerId,
+        ...seo.fields, ...locations.get(event.location),
+      }, event.seriesTitle, tx);
+      results.push({ index, status: 'published', eventId: saved.id, slug: generateUniqueSlug(saved.title, saved.id), ...(seriesSlug ? { seriesSlug } : {}) });
     }
     signal.throwIfAborted();
     await finish(tx, job, 'published', { events: results });

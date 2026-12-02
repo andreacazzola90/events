@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { EventData } from '@/types/event';
-import RocketLaunchAnimation from './RocketLaunchAnimation';
 import { toast } from 'react-toastify';
 import { logClientError } from '../lib/error-tool';
 import { startDraftImageCrop, type DraftImageCrop, type DraftImageScan } from '../../lib/draft-image-crop';
@@ -303,7 +302,7 @@ export default function ImageUploader({ onProcessed, onError, onStart, onProcess
 
                 <div className="space-y-4">
                     {isSending ? (
-                        <RocketLaunchAnimation compact stage="build" message="Sto inviando la locandina…" />
+                        <p className="image-upload-hint" role="status">Sto inviando la locandina. Attendi la conferma.</p>
                     ) : isProcessing ? (
                         <p className="image-upload-hint" role="status">{processingMessage}</p>
                     ) : (

@@ -36,10 +36,12 @@ function localJobs(): LocalJob[] {
   return jobs.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
 }
 
-export async function uploadCreationJob(file: File) {
-  if (file.size > 4 * 1024 * 1024) throw new Error('Per la pubblicazione in background scegli un’immagine fino a 4 MB, oppure disattiva la pubblicazione automatica.');
-  const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
-  const job = localJobs().find(item => item.digest === digest) ?? {
+export async function uploadCreationJob(input: File | string) {
+  const isLink = typeof input === 'string';
+  const body = isLink ? new Blob([input.trim()], { type: 'text/uri-list' }) : input;
+  if (!isLink && body.size > 4 * 1024 * 1024) throw new Error('Per la pubblicazione in background scegli un’immagine fino a 4 MB.');
+  const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await body.arrayBuffer())));
+  const job = localJobs().find(item => item.digest === digest && !item.accepted) ?? {
     id: crypto.randomUUID(), secret: hex(crypto.getRandomValues(new Uint8Array(32))), digest, createdAt: Date.now(),
   };
   const key = prefix + job.id;
@@ -47,40 +49,41 @@ export async function uploadCreationJob(file: File) {
     // Save before sending: the server can commit even if the response never reaches this tab.
     localStorage.setItem(key, JSON.stringify(job));
   } catch {
-    throw new Error('Questa finestra non può conservare la ricevuta. Disattiva la pubblicazione automatica per continuare in modalità manuale.');
+    throw new Error('Questa finestra non può conservare la ricevuta. Abilita la memoria del browser e riprova.');
   }
   let response: Response;
   try {
     response = await fetch(endpoint, { method: 'POST', headers: {
-      'Content-Type': file.type || 'application/octet-stream',
+      'Content-Type': body.type || 'application/octet-stream',
       'Idempotency-Key': job.id, 'X-Event-Job-Secret': job.secret,
-    }, body: file, signal: AbortSignal.timeout(45_000) });
+    }, body, signal: AbortSignal.timeout(45_000) });
   } catch {
-    throw new Error('Ricezione non confermata. Controlla la sezione Invii in background oppure seleziona di nuovo la stessa immagine.');
+    throw new Error('Ricezione non confermata. Controlla la sezione Invii in background oppure riprova con la stessa fonte.');
   }
   const result = await response.json().catch(() => null);
   if (response.status !== 202 || result?.id !== job.id) {
     // A changed account cannot resume the previous owner's receipt. A new selection can start a new job.
     if (response.status >= 400 && response.status < 500) localStorage.removeItem(key);
-    throw new Error(result?.error || 'Ricezione non confermata. Riprova con la stessa immagine.');
+    throw new Error(result?.error || 'Ricezione non confermata. Riprova con la stessa fonte.');
   }
   try {
     localStorage.setItem(key, JSON.stringify({ ...job, accepted: true }));
   } catch {
     // The pre-request record is enough to resume.
   }
+  window.dispatchEvent(new Event('creation-jobs-updated'));
   return result as JobStatus;
 }
 
 const messages: Record<JobStatus['status'], string> = {
-  queued: 'File ricevuto, evento in elaborazione.',
-  processing: 'File ricevuto, evento in elaborazione.',
+  queued: 'Fonte ricevuta. Evento in attesa di elaborazione.',
+  processing: 'Evento in elaborazione.',
   review: 'Revisione necessaria. Nessun evento pubblicato.',
   failed: 'Elaborazione non riuscita. Nessun evento pubblicato.',
   published: 'Pubblicazione completata.',
 };
 
-export default function CreationJobs({ update, onReview, onJobUpdate, onStatusUnavailable }: { update: number; onReview: (file: File) => void; onJobUpdate?: (job: JobStatus) => void; onStatusUnavailable?: (unavailable: boolean) => void }) {
+export default function CreationJobs({ update, onReview, onReviewLink, onJobUpdate, onStatusUnavailable, compact = false }: { update: number; onReview?: (file: File) => void; onReviewLink?: (url: string) => void; onJobUpdate?: (job: JobStatus) => void; onStatusUnavailable?: (unavailable: boolean) => void; compact?: boolean }) {
   const [jobs, setJobs] = useState<JobStatus[]>([]);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -149,7 +152,8 @@ export default function CreationJobs({ update, onReview, onJobUpdate, onStatusUn
       });
       if (!response.ok) throw new Error('input unavailable');
       const file = await response.blob();
-      onReview(new File([file], `locandina.${file.type.split('/')[1] || 'jpg'}`, { type: file.type }));
+      if (file.type === 'text/uri-list') onReviewLink?.(await file.text());
+      else onReview?.(new File([file], `locandina.${file.type.split('/')[1] || 'jpg'}`, { type: file.type }));
     } catch {
       setReviewError(true);
     } finally {
@@ -158,11 +162,18 @@ export default function CreationJobs({ update, onReview, onJobUpdate, onStatusUn
   }
 
   if (!jobs.length && !statusUnavailable) return null;
+  if (compact) return (
+    <aside className="editorial-container surface-panel p-4" aria-live="polite">
+      {statusUnavailable && <p>Impossibile aggiornare lo stato degli invii. Riproviamo tra poco.</p>}
+      {jobs.map(job => <p key={job.id}>{messages[job.status]}</p>)}
+      <Link href="/crea#invii-in-background" className="underline">Controlla gli invii e gli eventuali problemi</Link>
+    </aside>
+  );
   return (
     <section id="invii-in-background" className="surface-panel p-6 space-y-3" aria-labelledby="job-status-heading">
       <h2 id="job-status-heading" className="text-xl font-bold">Invii in background</h2>
       {statusUnavailable && <p role="status">Aggiornamento temporaneamente non disponibile. Riproviamo tra poco.</p>}
-      {reviewError && <p role="alert">La locandina non è più disponibile. Puoi ricaricarla con la pubblicazione automatica disattivata.</p>}
+      {reviewError && <p role="alert">La fonte non è più disponibile. Riprova con il link o la locandina originale.</p>}
       <ul className="space-y-4">
         {jobs.map(job => (
           <li key={job.id} className="space-y-2 border-b border-[var(--line)] pb-3 last:border-0">

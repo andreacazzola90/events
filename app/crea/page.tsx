@@ -4,8 +4,6 @@ import { useState, useEffect, useRef, Suspense } from 'react';
 import { ArrowLeft, CalendarDays, CheckCircle2, CircleAlert, Clock3, Loader2, MapPin, Send } from 'lucide-react';
 import { trackEventCreate } from '../lib/gtm';
 import { trackEvent } from '../lib/analytics';
-import LoadingAnimation from '../components/LoadingAnimation';
-import RocketLaunchAnimation from '../components/RocketLaunchAnimation';
 import PageHeading from '../components/PageHeading';
 import Link from 'next/link';
 import ImageUploader from '../components/ImageUploader';
@@ -20,7 +18,7 @@ import { appendPosterImage, composeDraftImageCrops, detectPosterSections, prepar
 import { getEventStartTime, sameEventStartTime } from '../../lib/event-display';
 import { normalizeCategory, normalizePrice, toIsoDate } from '../../lib/event-utils';
 import { parseEventDate } from '../../lib/calendar-ics';
-import { AUTOPILOT_STOP_MESSAGES, AUTOPUBLISH_STORAGE_KEY, getAutopilotDecision } from '../../lib/event-autopilot';
+import { AUTOPILOT_STOP_MESSAGES, getAutopilotDecision } from '../../lib/event-autopilot';
 
 // Normalizza data (DD/MM/YYYY), ora (HH:MM) e luogo (trim)
 function normalizeEventFields(event: EventData): EventData {
@@ -59,7 +57,7 @@ type AutopilotState = { run: number; stage: 'position' | 'ignite' | 'launch' | '
 type SaveOptions = { onConfirmed?: () => Promise<void> };
 
 const OPTIMISTIC_STATUS_LABELS: Record<OptimisticEventStatus, string> = {
-    ready: 'In preparazione al lancio',
+    ready: 'Preparazione in corso',
     pending: 'Pubblicazione in corso',
     created: 'Evento creato',
     duplicate: 'Evento già presente',
@@ -100,7 +98,6 @@ export default function CreaEvento() {
         setPosterSectionsPending(false);
     };
     const imageProcessing = imageCropStatus === 'processing' || posterSectionsPending;
-    const creationLoadingPhase = loadingLink ? 'scan-link' : imageScanPhase ?? (processingSharedImage ? 'shared-image' : 'generic');
     const creationLoadingMessage = loadingLink
         ? 'Scansione pagina web in corso'
         : imageScanPhase === 'scan-image'
@@ -111,9 +108,9 @@ export default function CreaEvento() {
                     ? 'Scansione immagine condivisa in corso'
                     : undefined;
     const draftScanId = useRef(0);
-    const [autoPublish, setAutoPublish] = useState(true);
     const [jobsUpdate, setJobsUpdate] = useState(0);
     const [reviewFile, setReviewFile] = useState<File | null>(null);
+    const [reviewLink, setReviewLink] = useState(false);
     const [activeJob, setActiveJob] = useState<{ id?: string; status: 'sending' | 'queued' | 'processing' } | null>(null);
     const [jobStatusUnavailable, setJobStatusUnavailable] = useState(false);
     const [completed, setCompleted] = useState<{ slugs: string[]; count: number } | null>(null);
@@ -124,60 +121,15 @@ export default function CreaEvento() {
     const [coverMissing, setCoverMissing] = useState(false);
     const [needsReview, setNeedsReview] = useState(false);
     const autopilotActive = !!autopilot && autopilot.stage !== 'stopped';
-    const autopilotMessages = autopilot?.stage === 'position'
-        ? imageCropStatus === 'processing'
-            ? [
-                'Sto aspettando che la copertina sia pronta; poi completerò i controlli prima del salvataggio.',
-                'La preparazione della copertina è ancora in corso; l’evento non verrà salvato finché non termina.',
-            ]
-            : posterSectionsPending
-                ? [
-                    'Sto completando le sezioni della locandina; poi riprenderò i controlli per la pubblicazione.',
-                    'Le sezioni della locandina sono ancora in elaborazione; il salvataggio aspetta il completamento.',
-                ]
-                : !duplicatesChecked
-                    ? [
-                        'Sto verificando se l’evento è già presente; poi controllerò gli altri requisiti di pubblicazione.',
-                        'Il controllo dei duplicati è ancora in corso; il salvataggio aspetta il suo esito.',
-                    ]
-                    : [
-                        'Sto aspettando che i controlli di copertina e duplicati siano pronti; poi deciderò se pubblicare.',
-                        'La pubblicazione resta in attesa finché i controlli richiesti non hanno un esito.',
-                    ]
-        : autopilot?.stage === 'ignite'
-            ? [
-                'Sto pubblicando l’evento; il decollo partirà dopo la conferma.',
-                'Attendo la conferma del salvataggio: poi potrai scegliere cosa fare.',
-            ]
-            : undefined;
-
     const mounted = useRef(true);
 
     useEffect(() => {
         mounted.current = true;
-        try {
-            if (window.localStorage.getItem(AUTOPUBLISH_STORAGE_KEY) === '0') {
-                autoPublishRef.current = false;
-                setAutoPublish(false);
-            }
-        } catch {
-            // Storage can be blocked (private mode, sandboxed frames): keep the default.
-        }
         return () => {
             mounted.current = false;
             autopilotRun.current++;
         };
     }, []);
-
-    const handleAutoPublishChange = (enabled: boolean) => {
-        autoPublishRef.current = enabled;
-        setAutoPublish(enabled);
-        try {
-            window.localStorage.setItem(AUTOPUBLISH_STORAGE_KEY, enabled ? '1' : '0');
-        } catch {
-            // The choice still applies to this visit.
-        }
-    };
 
     const cancelAutopilot = () => {
         autopilotRun.current++;
@@ -249,6 +201,8 @@ export default function CreaEvento() {
     };
 
     const resetEvents = () => {
+        autoPublishRef.current = true;
+        setReviewLink(false);
         if (publicationInFlight.current) return;
         cancelAutopilot();
         linkRequest.current?.abort();
@@ -656,6 +610,26 @@ export default function CreaEvento() {
             });
     }, [autopilot, events, duplicates, duplicatesChecked, imageCropStatus, posterSectionsPending, coverMissing, needsReview]);
 
+    const sendBackground = async (input: File | string) => {
+        setError(null);
+        setActiveJob({ status: 'sending' });
+        try {
+            const receipt = await uploadCreationJob(input);
+            if (!mounted.current) return;
+            if (receipt.status === 'queued' || receipt.status === 'processing') {
+                setActiveJob({ id: receipt.id, status: receipt.status });
+                toast.success('Fonte ricevuta. Puoi lasciare questa pagina e controllare l’esito sul sito.');
+            } else {
+                setActiveJob(null);
+            }
+        } catch (uploadError) {
+            if (mounted.current) setActiveJob(null);
+            throw uploadError;
+        } finally {
+            if (mounted.current) setJobsUpdate(value => value + 1);
+        }
+    };
+
     const handleLinkSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (loadingLink || publicationInFlight.current) return;
@@ -666,6 +640,18 @@ export default function CreaEvento() {
             return;
         }
 
+        if (!reviewLink) {
+            try {
+                await sendBackground(linkUrl);
+                if (mounted.current) setLinkUrl('');
+            } catch (error) {
+                const message = error instanceof Error ? error.message : 'Invio del link non riuscito.';
+                if (mounted.current) setError(message);
+            }
+            return;
+        }
+        setReviewLink(false);
+        autoPublishRef.current = false;
         const scan = beginDraftScan();
         const controller = new AbortController();
         linkRequest.current = controller;
@@ -792,26 +778,6 @@ export default function CreaEvento() {
     const optimisticCards: OptimisticEvent[] | null = optimisticEvents
         ?? (autopilotActive ? events.map(event => ({ event, status: 'ready' as const })) : null);
 
-    const creationActions = (result: { slugs: string[]; count: number } | null = null, review?: () => void, warnOnLeave = false) => (
-        <>
-            <span className="rocket-home-actions">
-                <Link href="/">← Torna alla home page</Link>
-                {warnOnLeave && <small>Lasciando la pagina, l’elaborazione potrebbe interrompersi.</small>}
-            </span>
-            <span className="rocket-edit-actions">
-                {result?.slugs.map((slug, index) => (
-                    <button key={slug} type="button" onClick={() => window.location.assign(`/events/${slug}/edit`)}>
-                        {result.count === 1 ? 'Modifica evento' : `Modifica evento ${index + 1}`}
-                    </button>
-                ))}
-                {(!result || result.slugs.length < result.count) && (
-                    <span>{result ? 'Modifica non disponibile per gli eventi senza indirizzo' : 'Modifica disponibile dopo la pubblicazione'}</span>
-                )}
-                {review && <button type="button" data-testid="autopilot-review" onClick={review}>Rivedi prima di pubblicare</button>}
-            </span>
-        </>
-    );
-
     const handleJobUpdate = (job: JobStatus) => {
         if (!activeJob?.id || job.id !== activeJob.id) return;
         if (job.status === 'published') {
@@ -831,6 +797,13 @@ export default function CreaEvento() {
             <Suspense fallback={null}>
                 <SharedImageHandler
                     onProcessed={handleNewEvents}
+                    onBackgroundUpload={async file => {
+                        try {
+                            await sendBackground(file);
+                        } finally {
+                            if (mounted.current) setProcessingSharedImage(false);
+                        }
+                    }}
                     onStart={() => {
                         setError(null);
                         setProcessingSharedImage(true);
@@ -851,7 +824,7 @@ export default function CreaEvento() {
                             className="max-w-4xl"
                             kicker="EventScanner / Nuovo evento"
                             title={autopilotActive ? (
-                                <>Il tuo evento sta <span className="text-[#d65a38]">decollando</span></>
+                                <>Il tuo evento è <span className="text-[#d65a38]">in elaborazione</span></>
                             ) : events.length > 0 ? (
                                 <>Rivedi i dettagli <span className="text-[#d65a38]">{events.length > 1 ? 'degli eventi' : 'dell’evento'}</span></>
                             ) : (
@@ -872,21 +845,6 @@ export default function CreaEvento() {
                     <div className="create-content-stack space-y-8">
                         {/* Creation Methods - Only show if no events extracted */}
                         {events.length === 0 && (
-                            <label className="create-autopublish-toggle flex cursor-pointer items-start gap-3 text-sm text-[var(--foreground)]">
-                                <input
-                                    type="checkbox"
-                                    data-testid="autopublish-toggle"
-                                    checked={autoPublish}
-                                    onChange={event => handleAutoPublishChange(event.target.checked)}
-                                    className="mt-0.5 h-5 w-5 shrink-0 accent-[#d65a38]"
-                                />
-                                <span>
-                                    <span className="block font-bold">Pubblica automaticamente</span>
-                                    <span className="block text-[var(--foreground-muted)]">Pubblichiamo appena la scansione è pronta; ci fermiamo solo se serve il tuo controllo. Disattiva per rivedere sempre i dettagli.</span>
-                                </span>
-                            </label>
-                        )}
-                        {events.length === 0 && (
                             <div className="create-methods-grid grid md:grid-cols-2 gap-8">
                                 {/* Image Upload Method - First on Mobile */}
                                 <div className="surface-panel create-method-card p-6 md:p-8 order-1 md:order-2">
@@ -900,22 +858,7 @@ export default function CreaEvento() {
                                         onStart={beginDraftScan}
                                         onProcessed={handleNewEvents}
                                         onProcessingChange={setImageScanPhase}
-                                        onBackgroundUpload={autoPublish ? async file => {
-                                            setError(null);
-                                            setActiveJob({ status: 'sending' });
-                                            try {
-                                                const receipt = await uploadCreationJob(file);
-                                                if (mounted.current) setActiveJob({ id: receipt.id, status: 'queued' });
-                                                if (mounted.current && ['queued', 'processing'].includes(receipt.status)) {
-                                                    toast.success('File ricevuto, evento in elaborazione. Puoi lasciare questa pagina.');
-                                                }
-                                            } catch (uploadError) {
-                                                if (mounted.current) setActiveJob(null);
-                                                throw uploadError;
-                                            } finally {
-                                                if (mounted.current) setJobsUpdate(value => value + 1);
-                                            }
-                                        } : undefined}
+                                        onBackgroundUpload={sendBackground}
                                         reviewFile={reviewFile}
                                         onError={(message: string) => {
                                             resetEvents();
@@ -943,11 +886,11 @@ export default function CreaEvento() {
                                                     value={linkUrl}
                                                     onChange={(e) => setLinkUrl(e.target.value)}
                                                     className="w-full bg-white border border-black/20 px-4 py-3 text-black placeholder-black/40 focus:outline-none focus:border-black transition-colors"
-                                                    disabled={loadingLink}
+                                                    disabled={loadingLink || !!activeJob}
                                                 />
                                                 <button
                                                     type="submit"
-                                                    disabled={loadingLink}
+                                                    disabled={loadingLink || !!activeJob}
                                                     aria-busy={loadingLink}
                                                     className="btn btn-primary w-full !bg-[#b9432b] !border-[#b9432b] text-white disabled:opacity-50"
                                                 >
@@ -975,13 +918,17 @@ export default function CreaEvento() {
 
                         <CreationJobs update={jobsUpdate} onJobUpdate={handleJobUpdate} onStatusUnavailable={setJobStatusUnavailable} onReview={file => {
                             resetEvents();
-                            handleAutoPublishChange(false);
+                            autoPublishRef.current = false;
                             setReviewFile(file);
+                        }} onReviewLink={url => {
+                            resetEvents();
+                            setLinkUrl(url);
+                            setReviewLink(true);
                         }} />
 
                         {autopilot?.stage === 'stopped' && events.length > 0 && (
                             <div className="surface-panel p-4" data-testid="autopilot-stopped">
-                                <RocketLaunchAnimation compact stage="stopped" message={`Lancio in pausa: ${autopilot.reason ?? ''}`} />
+                                <p role="alert">Pubblicazione in pausa: {autopilot.reason}</p>
                             </div>
                         )}
 
@@ -1102,29 +1049,22 @@ export default function CreaEvento() {
                 </div>
             </main>
             {(loadingLink || imageScanPhase || processingSharedImage || autopilotActive || completed) && !activeJob && (
-                <LoadingAnimation
-                    phase={creationLoadingPhase}
-                    message={creationLoadingMessage}
-                    stage={autopilot?.stage ?? (completed ? 'launch' : 'build')}
-                    messageSequence={autopilotActive ? autopilotMessages : undefined}
-                    actions={completed
-                        ? creationActions(completed)
-                        : creationActions(null, autopilotActive && autopilot?.stage === 'position'
-                            ? () => setAutopilot({ run: autopilot.run, stage: 'stopped', reason: AUTOPILOT_STOP_MESSAGES['user-stopped'] })
-                            : undefined, true)}
-                />
+                <section className="editorial-container surface-panel p-6 space-y-3" role="status">
+                    <p>{completed ? 'Pubblicazione completata.' : creationLoadingMessage || 'Preparazione e pubblicazione in corso.'}</p>
+                    {!completed && <p>Attendi su questa pagina: l’elaborazione corrente potrebbe interrompersi se la lasci.</p>}
+                    {completed?.slugs.map((slug, index) => (
+                        <Link className="underline mr-3" key={slug} href={`/events/${slug}`}>Apri evento {index + 1}</Link>
+                    ))}
+                </section>
             )}
             {activeJob && (
-                <RocketLaunchAnimation
-                    fullscreen
-                    stage="build"
-                    actions={creationActions(null, undefined, activeJob.status === 'sending')}
-                    message={activeJob.status === 'sending'
-                        ? 'Sto inviando la locandina. Attendi la conferma prima di lasciare la pagina.'
+                <section className="editorial-container surface-panel p-6" role="status">
+                    <p>{activeJob.status === 'sending'
+                        ? 'Sto inviando la fonte. Attendi la conferma prima di lasciare la pagina.'
                         : jobStatusUnavailable
                             ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco; il tuo invio è stato ricevuto.'
-                            : 'File ricevuto, evento in elaborazione. Puoi lasciare questa pagina.'}
-                />
+                            : 'Fonte ricevuta, evento in elaborazione. Puoi lasciare questa pagina.'}</p>
+                </section>
             )}
         </>
     );

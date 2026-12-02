@@ -14,6 +14,7 @@ export type AutopilotStopReason =
   | 'no-events'
   | 'missing-data'
   | 'review-requested'
+  | 'invalid-data'
   | 'cover-failed'
   | 'duplicate'
   | 'user-stopped';
@@ -22,6 +23,7 @@ export const AUTOPILOT_STOP_MESSAGES: Record<AutopilotStopReason, string> = {
   'no-events': 'Nessun evento da pubblicare.',
   'missing-data': 'Non siamo riusciti a leggere titolo o data: completali e pubblica.',
   'review-requested': 'Il programma è stato riassunto: controlla gli appuntamenti e pubblica.',
+  'invalid-data': 'Alcuni dettagli non sono validi: controllali prima di pubblicare.',
   'cover-failed': 'La copertina non è pronta: sistemala e pubblica.',
   duplicate: 'Sembra già presente nel calendario: controlla prima di pubblicare.',
   'user-stopped': 'Hai scelto di rivedere i dettagli prima di pubblicare.',

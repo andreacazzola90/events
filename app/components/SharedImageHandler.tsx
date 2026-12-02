@@ -10,13 +10,14 @@ interface SharedImageHandlerProps {
     onProcessed: (data: EventData | EventData[], imageUrl: string, debugInfo?: any, crop?: DraftImageCrop) => void;
     onStart?: () => DraftImageScan;
     onError?: (message: string) => void;
+    onBackgroundUpload?: (file: File) => Promise<void>;
 }
 
 /**
  * Handles shared images from Web Share Target API
  * Wrapped in Suspense boundary in parent
  */
-export default function SharedImageHandler({ onProcessed, onStart, onError }: SharedImageHandlerProps) {
+export default function SharedImageHandler({ onProcessed, onStart, onError, onBackgroundUpload }: SharedImageHandlerProps) {
     const searchParams = useSearchParams();
     const processedShareIdRef = useRef<string | null>(null);
     const cancelRequest = useRef<(() => void) | undefined>(undefined);
@@ -71,6 +72,10 @@ export default function SharedImageHandler({ onProcessed, onStart, onError }: Sh
                     if (!isCurrent()) return;
                     const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
                     const file = new File([blob], `shared-image.${extension}`, { type: blob.type || 'image/jpeg' });
+                    if (onBackgroundUpload) {
+                        await onBackgroundUpload(file);
+                        return;
+                    }
                     crop = startDraftImageCrop(file);
                     scan?.registerCrop(crop);
 
@@ -132,7 +137,7 @@ export default function SharedImageHandler({ onProcessed, onStart, onError }: Sh
 
             handleSharedData();
         }
-    }, [searchParams, onProcessed, onStart, onError]);
+    }, [searchParams, onProcessed, onStart, onError, onBackgroundUpload]);
 
     useEffect(() => () => {
         cancelRequest.current?.();

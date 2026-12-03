@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Bell, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { notificationPanelState } from "../../lib/notification-policy";
+import { notificationPanelState, sortByTimestampDescending } from "../../lib/notification-policy";
 import { creationJobMessages, useCreationJobs, type JobStatus } from "../crea/CreationJobs";
 
 type UserNotification = {
@@ -192,6 +192,18 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
   };
 
   const panelState = notificationPanelState(!isAuthenticated || hasLoaded, Boolean(loadError), notifications.length + visibleJobs.length);
+  const combinedItems = sortByTimestampDescending([
+    ...visibleJobs.map(job => ({
+      kind: "job" as const,
+      createdAt: job.createdAt ?? "",
+      value: job,
+    })),
+    ...notifications.map(notification => ({
+      kind: "notification" as const,
+      createdAt: notification.createdAt,
+      value: notification,
+    })),
+  ]);
 
   return (
     <div className="relative">
@@ -238,29 +250,6 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
           </div>
           <div data-testid="notification-list" className="notification-list min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {statusUnavailable && <p role="status" className="p-4 text-sm text-red-700">Impossibile aggiornare lo stato degli invii. Riproviamo tra poco.</p>}
-            {visibleJobs.length > 0 && (
-              <ul>
-                {visibleJobs.map(job => (
-                  <li key={job.id} className={`notification-item ${readJobs[job.id] === job.status ? "" : "notification-item-unread"}`}>
-                    <p className="text-sm font-bold">Creazione evento</p>
-                    <p role="status" data-testid="creation-job-status" className="mt-1 text-sm text-black/70">{creationJobMessages[job.status]}</p>
-                    {job.events?.flatMap(({ slug, title, index }) => slug ? [
-                      <Link key={index} href={`/events/${slug}`} onClick={() => {
-                        if (readJobs[job.id] !== job.status) markJobsRead([job]);
-                        setIsOpen(false);
-                      }} className="mr-3 inline-flex min-h-9 items-center text-sm font-semibold text-[#a33f24] underline">
-                        Apri {title}
-                      </Link>,
-                    ] : [])}
-                    {readJobs[job.id] !== job.status ? (
-                      <button type="button" onClick={() => markJobsRead([job])} className="mt-2 inline-flex min-h-9 cursor-pointer items-center text-sm font-semibold text-black/70 underline">
-                        Segna come letta
-                      </button>
-                    ) : <span className="mt-2 block text-xs text-black/50">Letta</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
             {panelState === "error" ? (
               <p role="alert" className="p-4 text-sm text-red-700">{loadError}</p>
             ) : panelState === "loading" ? (
@@ -269,58 +258,95 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
               <p className="p-5 text-sm text-black/60">Non hai notifiche.</p>
             ) : (
               <ul>
-                {notifications.map(notification => {
+                {combinedItems.map(item => {
+                  if (item.kind === "job") {
+                    const job = item.value;
+                    const isRead = readJobs[job.id] === job.status;
+                    return (
+                      <li key={`job:${job.id}`} className={`notification-item ${isRead ? "" : "notification-item-unread"}`}>
+                        {job.status === "published" ? (
+                          <p role="status" data-testid="creation-job-status" className="text-sm font-semibold">Pubblicazione completata.</p>
+                        ) : (
+                          <>
+                            <p className="text-sm font-bold">Creazione evento</p>
+                            <p role="status" data-testid="creation-job-status" className="mt-1 text-sm text-black/70">{creationJobMessages[job.status]}</p>
+                          </>
+                        )}
+                        {job.events?.flatMap(({ slug, title, index, status }) => slug ? [
+                          <Link key={index} href={`/events/${slug}${status === "review" ? "/edit" : ""}`} onClick={() => {
+                            if (!isRead) markJobsRead([job]);
+                            setIsOpen(false);
+                          }} className="mr-3 inline-flex min-h-9 items-center text-sm font-semibold text-[#a33f24] underline">
+                            {status === "review" ? `Rivedi ${title}` : `Apri ${title}`}
+                          </Link>,
+                        ] : [])}
+                        {job.createdAt && Number.isFinite(Date.parse(job.createdAt)) && (
+                          <time className="mt-2 block text-xs text-black/50" dateTime={job.createdAt}>
+                            {new Date(job.createdAt).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}
+                          </time>
+                        )}
+                        <span className="sr-only" data-testid="creation-job-read-state">{isRead ? "Letta" : "Non letta"}</span>
+                        {!isRead && (
+                          <button type="button" onClick={() => markJobsRead([job])} className="mt-2 inline-flex min-h-9 cursor-pointer items-center text-sm font-semibold text-black/70 underline">
+                            Segna come letta
+                          </button>
+                        )}
+                      </li>
+                    );
+                  }
+                  const notification = item.value;
                   const openNotification = () => {
                     if (!notification.readAt) void markRead(notification.id);
                     setIsOpen(false);
                   };
+                  const published = notification.category === "creation" && notification.title === "Creazione completata";
                   const content = (
                     <>
-                      <p className="text-sm font-bold">
-                        {notification.title}
-                        {!notification.readAt && <span className="sr-only">, non letta</span>}
-                      </p>
-                      <p className="mt-1 whitespace-pre-wrap text-sm text-black/70">{notification.message}</p>
+                      <span className="sr-only" data-testid="notification-read-state">{notification.readAt ? "Letta" : "Non letta"}</span>
+                      {!published && (
+                        <p className="text-sm font-bold">
+                          {notification.title}
+                        </p>
+                      )}
+                      <p className={`${published ? "" : "mt-1 "}whitespace-pre-wrap text-sm text-black/70`}>{notification.message}</p>
                       <time className="mt-2 block text-xs text-black/50" dateTime={notification.createdAt}>
                         {new Date(notification.createdAt).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}
                       </time>
                     </>
                   );
                   return (
-                  <li
-                    key={notification.id}
-                    className={`notification-item ${notification.readAt ? "" : "notification-item-unread"}`}
-                  >
-                    <div className="flex items-start gap-2">
-                      {!notification.readAt && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#d65a38]" aria-hidden="true" />}
-                      <div className="min-w-0 flex-1">
-                        {isInternalHref(notification.href, notification.category) ? (
-                          <Link href={notification.href} onClick={openNotification} className="block text-inherit no-underline">
-                            {content}
-                          </Link>
-                        ) : content}
-                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-                          {isInternalHref(notification.href, notification.category) && (
-                            <Link href={notification.href} onClick={openNotification} className="inline-flex min-h-9 items-center text-sm font-semibold text-[#a33f24] underline">
-                              {notification.category === "creation" && notification.title === "Serve una revisione" ? "Rivedi evento" : "Apri"}
+                    <li
+                      key={`notification:${notification.id}`}
+                      className={`notification-item ${notification.readAt ? "" : "notification-item-unread"}`}
+                    >
+                      <div className="flex items-start gap-2">
+                        {!notification.readAt && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#d65a38]" aria-hidden="true" />}
+                        <div className="min-w-0 flex-1">
+                          {isInternalHref(notification.href, notification.category) ? (
+                            <Link href={notification.href} onClick={openNotification} className="block text-inherit no-underline">
+                              {content}
                             </Link>
-                          )}
-                          {!notification.readAt ? (
-                            <button
-                              type="button"
-                              data-testid="notification-mark-read"
-                              onClick={() => void markRead(notification.id)}
-                              className="inline-flex min-h-9 cursor-pointer items-center text-sm font-semibold text-black/70 underline"
-                            >
-                              Segna come letta
-                            </button>
-                          ) : (
-                            <span className="text-xs text-black/50">Letta</span>
-                          )}
+                          ) : content}
+                          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                            {isInternalHref(notification.href, notification.category) && (
+                              <Link href={notification.href} onClick={openNotification} className="inline-flex min-h-9 items-center text-sm font-semibold text-[#a33f24] underline">
+                                {notification.category === "creation" && notification.title === "Serve una revisione" ? "Rivedi evento" : "Apri"}
+                              </Link>
+                            )}
+                            {!notification.readAt && (
+                              <button
+                                type="button"
+                                data-testid="notification-mark-read"
+                                onClick={() => void markRead(notification.id)}
+                                className="inline-flex min-h-9 cursor-pointer items-center text-sm font-semibold text-black/70 underline"
+                              >
+                                Segna come letta
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </li>
+                    </li>
                   );
                 })}
               </ul>

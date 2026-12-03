@@ -10,6 +10,7 @@ type LocalJob = { id: string; secret: string; digest: string; createdAt: number;
 export type JobStatus = {
   id: string;
   status: 'queued' | 'processing' | 'review' | 'failed' | 'published';
+  createdAt?: string;
   reason?: string;
   events?: { index: number; status: string; title: string; slug?: string }[];
 };

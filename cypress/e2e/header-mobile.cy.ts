@@ -132,6 +132,10 @@ describe('Mobile header', () => {
         id: 'notice', category: 'creation', title: 'Creazione completata',
         message: '1 evento creato.\n• Concerto', href: '/events/concerto',
         createdAt: '2026-12-02T12:00:00.000Z', readAt: null,
+      }, {
+        id: 'read-notice', category: 'event', title: 'Evento aggiornato',
+        message: 'Dettagli aggiornati.', href: null,
+        createdAt: '2026-12-01T12:00:00.000Z', readAt: '2026-12-01T13:00:00.000Z',
       }], unreadCount: 1 },
     });
     cy.intercept('GET', '/api/auth/session', {
@@ -157,6 +161,8 @@ describe('Mobile header', () => {
     });
     cy.get('#notification-center-title').should('have.css', 'font-size', '20px');
     cy.get('#notification-center-panel li').should('contain', 'Concerto');
+    cy.get('#notification-center-panel li').first().should('have.css', 'background-color').and('not.equal', 'rgba(0, 0, 0, 0)');
+    cy.get('#notification-center-panel li').eq(1).should('have.css', 'background-color', 'rgba(0, 0, 0, 0)');
     cy.get('[data-testid="notification-mark-read"]').should('have.css', 'cursor', 'pointer');
     cy.get('#notification-center-panel').trigger('cancel');
     cy.get('#notification-center-panel').should('not.exist');
@@ -201,13 +207,65 @@ describe('Mobile header', () => {
     });
     cy.wait('@markRead');
     cy.get('#notification-center-panel').within(() => {
-      cy.get('li').first().contains('Letta').should('be.visible');
+      cy.get('li').first().find('[data-testid="notification-read-state"]')
+        .should('have.class', 'sr-only').and('have.text', 'Letta').and('not.be.visible');
+      cy.get('li').first().find('[data-testid="notification-mark-read"]').should('not.exist');
       cy.get('li').eq(1).find('a').should('not.exist');
       cy.get('li').eq(1).find('[data-testid="notification-mark-read"]').click();
     });
     cy.wait('@markReadWithoutLink');
-    cy.get('#notification-center-panel li').eq(1).contains('Letta').should('be.visible');
+    cy.get('#notification-center-panel li').eq(1).find('[data-testid="notification-read-state"]')
+      .should('have.class', 'sr-only').and('have.text', 'Letta').and('not.be.visible');
+    cy.get('#notification-center-panel li').eq(1).find('[data-testid="notification-mark-read"]').should('not.exist');
     cy.get('button[aria-controls="notification-center-panel"]').should('have.attr', 'aria-label', 'Notifiche');
+  });
+
+  it('orders local review jobs with notifications and links to the private draft editor', () => {
+    cy.intercept('GET', '/api/auth/session', {
+      body: {
+        user: { id: '7', name: 'Test User', email: 'test@example.com' },
+        expires: '2099-01-01T00:00:00.000Z',
+      },
+    });
+    cy.intercept('GET', '/api/notifications', {
+      body: {
+        notifications: [{
+          id: 'newer-notification',
+          category: 'event',
+          title: 'Notifica recente',
+          message: 'Aggiornamento recente.',
+          href: null,
+          createdAt: '2026-12-03T12:00:00.000Z',
+          readAt: null,
+        }, {
+          id: 'older-notification',
+          category: 'event',
+          title: 'Notifica meno recente',
+          message: 'Aggiornamento precedente.',
+          href: null,
+          createdAt: '2026-12-03T10:00:00.000Z',
+          readAt: null,
+        }],
+        unreadCount: 2,
+      },
+    });
+    cy.intercept('GET', '/api/event-creation-jobs', { body: { jobs: [{ id: 'review-job' }] } });
+    cy.intercept('GET', '/api/event-creation-jobs/review-job', {
+      body: {
+        id: 'review-job',
+        status: 'review',
+        createdAt: '2026-12-03T11:00:00.000Z',
+        events: [{ index: 0, status: 'review', title: 'Concerto', slug: 'bozza-concerto' }],
+      },
+    });
+    cy.visit('/');
+    cy.get('button[aria-label^="Notifiche"]').click();
+    cy.get('#notification-center-panel li').should('have.length', 3);
+    cy.get('#notification-center-panel li').eq(0).should('contain', 'Notifica recente');
+    cy.get('#notification-center-panel li').eq(1).find('a')
+      .should('have.attr', 'href', '/events/bozza-concerto/edit')
+      .and('contain.text', 'Rivedi Concerto');
+    cy.get('#notification-center-panel li').eq(2).should('contain', 'Notifica meno recente');
   });
 
   it('closes on navigation and when switching to desktop', () => {

@@ -666,7 +666,7 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
 }
 
 .notification-item-unread {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--background) 88%, var(--foreground) 12%);
 }
 
 .notification-item p {

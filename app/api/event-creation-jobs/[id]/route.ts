@@ -13,7 +13,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     jobOwnerId(),
     prisma.eventCreationJob.findUnique({
       where: { id, createdAt: { gt: new Date(Date.now() - JOB_HISTORY_TTL_MS) } },
-      select: { ownerId: true, secretHash: true, status: true, outcome: true, inputExpiresAt: true },
+      select: { ownerId: true, secretHash: true, status: true, outcome: true, inputExpiresAt: true, createdAt: true },
     }),
   ]);
   if (!job || !canReadJob(job, ownerId, request.headers.get('x-event-job-secret') ?? '')) return unavailable();
@@ -22,10 +22,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const outcome = job.outcome as JobOutcome | null;
   const eventIds = outcome?.events.flatMap(event => event.eventId ? [event.eventId] : []) ?? [];
   const visible = new Map((eventIds.length ? await prisma.event.findMany({
-    where: { id: { in: eventIds }, isPublished: true }, select: { id: true, title: true },
+    where: {
+      id: { in: eventIds },
+      OR: [
+        { isPublished: true },
+        ...(ownerId !== null ? [{ isPublished: false, createdById: ownerId }] : []),
+      ],
+    },
+    select: { id: true, title: true },
   }) : []).map(event => [event.id, event.title]));
   return jobResponse({
-    id, status, reason: outcome?.reason,
+    id, status, reason: outcome?.reason, createdAt: job.createdAt.toISOString(),
     events: outcome?.events.map(({ index, status, eventId, title }) => ({
       index, status,
       title: (eventId && visible.get(eventId)) || title || 'Evento da verificare',

@@ -708,13 +708,17 @@ export default function CreaEvento() {
                 />
             </Suspense>
 
-            <main className="min-h-screen page-shell create-event-page">
+            <main className={`min-h-screen page-shell create-event-page${activeJob || jobDone ? ' create-page-processing' : ''}`}>
                 <section className="editorial-container create-page-intro">
                     <div className="animate-fadeInUp">
                         <PageHeading
                             className="max-w-4xl"
                             kicker="EventScanner / Nuovo evento"
-                            title={autopilotActive ? (
+                            title={activeJob ? (
+                                <>Il tuo evento è <span className="text-[#d65a38]">in elaborazione</span></>
+                            ) : jobDone ? (
+                                <>Il tuo evento è <span className="text-[#d65a38]">pubblicato</span></>
+                            ) : autopilotActive ? (
                                 <>Il tuo evento è <span className="text-[#d65a38]">in elaborazione</span></>
                             ) : events.length > 0 ? (
                                 <>Rivedi i dettagli <span className="text-[#d65a38]">{events.length > 1 ? 'degli eventi' : 'dell’evento'}</span></>
@@ -722,7 +726,13 @@ export default function CreaEvento() {
                                 <>Crea un nuovo <span className="text-[#d65a38]">evento</span></>
                             )}
                             description={
-                                autopilotActive
+                                activeJob?.status === 'sending'
+                                    ? 'Attendi la conferma della ricezione della fonte.'
+                                    : activeJob
+                                    ? 'L’elaborazione continua anche in background.'
+                                    : jobDone
+                                    ? 'La pubblicazione è stata confermata.'
+                                    : autopilotActive
                                     ? 'Lo pubblichiamo appena è pronto: potrai modificarlo subito dopo.'
                                     : events.length > 0
                                     ? 'Controlla le informazioni estratte e completa i dettagli prima di pubblicare.'
@@ -735,8 +745,8 @@ export default function CreaEvento() {
                 <div className="editorial-container">
                     <div className="create-content-stack space-y-8">
                         {/* Creation Methods - Only show if no events extracted */}
-                        {events.length === 0 && (
-                            <div className="create-methods-grid grid md:grid-cols-2 gap-8">
+                        {events.length === 0 && !activeJob && !jobDone && (
+                            <div className="create-methods-grid grid grid-cols-1 gap-8">
                                 {/* Image Upload Method - First on Mobile */}
                                 <div className="surface-panel create-method-card p-6 md:p-8">
                                     <div className="create-method-intro mb-6 border-b border-black/10 pb-5">
@@ -794,7 +804,27 @@ export default function CreaEvento() {
                             </div>
                         )}
 
-                        <CreationProgress phase={creationPhase} unavailable={jobStatusUnavailable} />
+                        {(activeJob || jobDone) ? (
+                            <section className="creation-overlay" data-testid="creation-upload-loader">
+                                <div className="creation-overlay-card w-full">
+                                    <CreationProgress phase={jobDone ? 'done' : activeJob?.status ?? 'sending'} unavailable={jobStatusUnavailable} compact />
+                                    {jobDone ? (
+                                        <div className="creation-overlay-actions">
+                                            <CheckCircle2 className="h-5 w-5 text-green-600" aria-hidden="true" data-testid="creation-upload-done" />
+                                            <Link href="/" className="btn btn-primary inline-block">Torna alla homepage</Link>
+                                        </div>
+                                    ) : (
+                                        <div className="creation-overlay-note">
+                                            <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                            {activeJob?.status === 'sending' ? 'Invio in corso' : 'Lavoriamo anche in background'}
+                                            {activeJob?.status !== 'sending' && <Link href="/">Torna alla homepage</Link>}
+                                        </div>
+                                    )}
+                                </div>
+                            </section>
+                        ) : (
+                            <CreationProgress phase={creationPhase} unavailable={jobStatusUnavailable} />
+                        )}
 
                         {/* Error Display */}
                         {error && (
@@ -939,25 +969,6 @@ export default function CreaEvento() {
                         <Link className="underline mr-3" key={slug} href={`/events/${slug}`}>Apri {title}</Link>
                     ))}
                 </section>
-            )}
-            {(activeJob || jobDone) && (
-                <div className="creation-overlay fixed inset-0 z-[100] flex items-center justify-center p-4">
-                    <section className="creation-overlay-card w-full" data-testid="creation-upload-loader">
-                        <CreationProgress phase={jobDone ? 'done' : activeJob?.status ?? 'sending'} unavailable={jobStatusUnavailable} compact />
-                        {jobDone ? (
-                            <div className="creation-overlay-actions">
-                                <CheckCircle2 className="h-5 w-5 text-green-600" aria-hidden="true" data-testid="creation-upload-done" />
-                                <Link href="/" className="btn btn-primary inline-block">Torna alla homepage</Link>
-                            </div>
-                        ) : (
-                            <div className="creation-overlay-note">
-                                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                                {activeJob?.status === 'sending' ? 'Invio in corso' : 'Lavoriamo anche in background'}
-                                {activeJob?.status !== 'sending' && <Link href="/">Torna alla homepage</Link>}
-                            </div>
-                        )}
-                    </section>
-                </div>
             )}
         </>
     );

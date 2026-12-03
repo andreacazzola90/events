@@ -11,16 +11,19 @@ describe('Feedback durante il caricamento della locandina', () => {
   });
 
   for (const [width, height] of [[320, 568], [375, 667], [1280, 720]]) {
-    it(`mostra locandina e link senza scorrere a ${width}x${height}`, () => {
+    it(`mostra locandina e link senza overflow orizzontale a ${width}x${height}`, () => {
       cy.viewport(width, height);
       cy.get('.image-upload-zone').should('be.visible').then($element => {
-        expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
+        expect($element[0].getBoundingClientRect().right).to.be.at.most(width);
+        if (width < 768) expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
       });
       cy.get('input[aria-label="Link dell’evento"]').should('be.visible').then($element => {
-        expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
+        expect($element[0].getBoundingClientRect().right).to.be.at.most(width);
+        if (width < 768) expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
       });
       cy.contains('button', 'Estrai evento').then($element => {
-        expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
+        expect($element[0].getBoundingClientRect().right).to.be.at.most(width);
+        if (width < 768) expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
       });
     });
   }
@@ -58,13 +61,13 @@ describe('Feedback durante il caricamento della locandina', () => {
     cy.intercept('GET', endpoint, { body: { jobs: [{ id }] } });
     cy.intercept('GET', `${endpoint}/*`, { body: { id, status: 'published', events: [] } }).as('jobStatus');
     cy.intercept('GET', '/api/notifications', { body: { unreadCount: 1, notifications: [{
-      id: 'notice-1', category: 'creation', title: 'Creazione completata', message: '1 evento creato.',
+      id: 'notice-1', category: 'creation', title: 'Creazione completata', message: 'Concerto pubblicato.',
       href: '/events/concerto-42', createdAt: '2026-01-01T10:00:00Z', readAt: null, sourceKey: `creation-job:${id}:published`,
     }] } });
     cy.reload();
     cy.wait('@jobStatus');
     cy.get('button[aria-label^="Notifiche"]').click();
-    cy.contains('Creazione completata').should('be.visible');
+    cy.contains('Concerto pubblicato.').should('be.visible');
     cy.get('[data-testid="creation-job-status"]').should('not.exist');
     cy.get('button[aria-controls="notification-center-panel"]').should('have.attr', 'aria-label', 'Notifiche, 1 non lette');
   });
@@ -134,7 +137,7 @@ describe('Feedback durante il caricamento della locandina', () => {
     cy.contains('Fonte ricevuta. Puoi lasciare questa pagina').should('be.visible');
   });
 
-  it('usa tutto lo schermo e una sfumatura grigio antracite durante il caricamento da mobile', () => {
+  it('integra il loader nella pagina e sfuma lo sfondo durante il caricamento da mobile', () => {
     const width = 320;
     const height = 568;
     cy.viewport(width, height);
@@ -149,21 +152,35 @@ describe('Feedback durante il caricamento della locandina', () => {
     cy.window().then(window => {
       const viewportWidth = window.document.documentElement.clientWidth;
       const viewportHeight = window.innerHeight;
-      cy.get('.creation-overlay').then($overlay => {
-      expect($overlay.css('background-image')).to.include('linear-gradient');
-        const bounds = $overlay[0].getBoundingClientRect();
-      expect(bounds.width).to.equal(viewportWidth);
-      expect(bounds.height).to.equal(viewportHeight);
-      cy.get('.creation-overlay-card').then($card => {
-        const cardBounds = $card[0].getBoundingClientRect();
-        expect(cardBounds.width).to.equal(bounds.width);
-        expect(cardBounds.height).to.equal(bounds.height);
+      cy.get('body').then($body => {
+        expect($body.css('background-image')).to.include('linear-gradient');
       });
+      cy.get('main.create-event-page').should('have.class', 'create-page-processing');
+      cy.get('.creation-overlay').then($overlay => {
+        expect($overlay.css('position')).to.equal('static');
+        const bounds = $overlay[0].getBoundingClientRect();
+        expect(bounds.width).to.be.lessThan(viewportWidth);
+        expect(bounds.height).to.be.lessThan(viewportHeight);
+        cy.get('.creation-overlay-card').then($card => {
+          const cardBounds = $card[0].getBoundingClientRect();
+          expect(cardBounds.width).to.be.lessThan(viewportWidth);
+          expect(cardBounds.height).to.be.lessThan(viewportHeight);
+        });
       });
     });
     cy.get('.creation-progress-compact')
-      .should('have.css', 'border-top-width', '0px')
-      .and('have.css', 'background-color', 'rgba(0, 0, 0, 0)');
+      .should('have.css', 'border-top-width', '1px')
+      .and('have.css', 'background-color', 'rgb(34, 33, 31)');
+  });
+
+  it('dispone i metodi di creazione in verticale anche su desktop', () => {
+    cy.viewport(1280, 800);
+    cy.visit('/crea');
+    cy.get('.create-methods-grid > *').should('have.length', 2).then($cards => {
+      const upload = $cards[0].getBoundingClientRect();
+      const link = $cards[1].getBoundingClientRect();
+      expect(upload.bottom).to.be.at.most(link.top);
+    });
   });
 
   it('rimuove il loader e mostra un errore senza confermare un caricamento fallito', () => {

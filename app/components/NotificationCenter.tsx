@@ -204,6 +204,9 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
       value: notification,
     })),
   ]);
+  const displayedItems = panelState === "error"
+    ? combinedItems.filter(item => item.kind === "job")
+    : combinedItems;
 
   return (
     <div className="relative">
@@ -250,15 +253,12 @@ export default function NotificationCenter({ isAuthenticated }: { isAuthenticate
           </div>
           <div data-testid="notification-list" className="notification-list min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {statusUnavailable && <p role="status" className="p-4 text-sm text-red-700">Impossibile aggiornare lo stato degli invii. Riproviamo tra poco.</p>}
-            {panelState === "error" ? (
-              <p role="alert" className="p-4 text-sm text-red-700">{loadError}</p>
-            ) : panelState === "loading" ? (
-              <p role="status" className="p-5 text-sm text-black/60">Caricamento notifiche…</p>
-            ) : panelState === "empty" ? (
-              <p className="p-5 text-sm text-black/60">Non hai notifiche.</p>
-            ) : (
+            {panelState === "error" && <p role="alert" className="p-4 text-sm text-red-700">{loadError}</p>}
+            {panelState === "loading" && <p role="status" className="p-5 text-sm text-black/60">Caricamento notifiche…</p>}
+            {panelState === "empty" && <p className="p-5 text-sm text-black/60">Non hai notifiche.</p>}
+            {displayedItems.length > 0 && (
               <ul>
-                {combinedItems.map(item => {
+                {displayedItems.map(item => {
                   if (item.kind === "job") {
                     const job = item.value;
                     const isRead = readJobs[job.id] === job.status;

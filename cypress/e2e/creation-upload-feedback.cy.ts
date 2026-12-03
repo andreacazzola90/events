@@ -134,6 +134,38 @@ describe('Feedback durante il caricamento della locandina', () => {
     cy.contains('Fonte ricevuta. Puoi lasciare questa pagina').should('be.visible');
   });
 
+  it('usa tutto lo schermo e una sfumatura grigio antracite durante il caricamento da mobile', () => {
+    const width = 320;
+    const height = 568;
+    cy.viewport(width, height);
+    cy.intercept('POST', endpoint, request => {
+      request.reply({ statusCode: 202, body: { id: request.headers['idempotency-key'], status: 'queued' } });
+    }).as('enqueue');
+
+    cy.get('input[type="file"]').first().selectFile('cypress/fixtures/event-poster.png', { force: true });
+    cy.get('[data-testid="creation-upload-loader"]').should('be.visible');
+    cy.wait('@enqueue');
+
+    cy.window().then(window => {
+      const viewportWidth = window.document.documentElement.clientWidth;
+      const viewportHeight = window.innerHeight;
+      cy.get('.creation-overlay').then($overlay => {
+      expect($overlay.css('background-image')).to.include('linear-gradient');
+        const bounds = $overlay[0].getBoundingClientRect();
+      expect(bounds.width).to.equal(viewportWidth);
+      expect(bounds.height).to.equal(viewportHeight);
+      cy.get('.creation-overlay-card').then($card => {
+        const cardBounds = $card[0].getBoundingClientRect();
+        expect(cardBounds.width).to.equal(bounds.width);
+        expect(cardBounds.height).to.equal(bounds.height);
+      });
+      });
+    });
+    cy.get('.creation-progress-compact')
+      .should('have.css', 'border-top-width', '0px')
+      .and('have.css', 'background-color', 'rgba(0, 0, 0, 0)');
+  });
+
   it('rimuove il loader e mostra un errore senza confermare un caricamento fallito', () => {
     cy.intercept('POST', endpoint, { delay: 1000, statusCode: 413, body: { error: 'Locandina troppo grande.' } }).as('enqueue');
     cy.get('input[type="file"]').first().selectFile('cypress/fixtures/event-poster.png', { force: true });

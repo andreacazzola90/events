@@ -10,6 +10,7 @@ import MessagingAccountsTab from "./MessagingAccountsTab";
 import NotificationsTab from "./NotificationsTab";
 import PageHeading from "../components/PageHeading";
 import LoadingAnimation from "../components/LoadingAnimation";
+import { getCronRunDisplayLabel } from "../../lib/cron-run-label";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,8 +31,16 @@ type ParsedResult = {
   duplicatesFound?: number;
   errorsCount?: number;
   sourceName?: string;
+  sourceUrl?: string;
+  links?: { url?: string }[];
   dryRun?: boolean;
   error?: string;
+};
+
+type CronRunSource = {
+  id: number;
+  name: string;
+  listUrl: string;
 };
 
 type EventEntry = {
@@ -78,8 +87,10 @@ const STATUS_CHIP: Record<string, string> = {
 
 function CronHistoryTab() {
   const [runs, setRuns] = useState<CronRun[]>([]);
+  const [sourcesById, setSourcesById] = useState<Map<number, CronRunSource>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   const load = useCallback(async () => {
@@ -87,13 +98,26 @@ function CronHistoryTab() {
     setError(null);
     try {
       const res = await fetch("/api/admin/cron-status?limit=100", { cache: "no-store" });
-      if (!res.ok) throw new Error("Errore nel caricamento");
+      if (!res.ok) throw new Error(`Errore nel caricamento cron (HTTP ${res.status})`);
       const data = await res.json();
-      setRuns(data.runs ?? []);
+      if (!Array.isArray(data.runs)) throw new Error("Risposta non valida durante il caricamento della cronologia");
+      setRuns(data.runs);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
+    }
+
+    try {
+      const sourcesRes = await fetch("/api/admin/cron-sources", { cache: "no-store" });
+      if (!sourcesRes.ok) throw new Error(`HTTP ${sourcesRes.status}`);
+      const sources: unknown = await sourcesRes.json();
+      if (!Array.isArray(sources)) throw new Error("risposta non valida");
+      setSourcesById(new Map((sources as CronRunSource[]).map((source) => [source.id, source])));
+      setSourceError(null);
+    } catch (e) {
+      setSourcesById(new Map());
+      setSourceError(`Non riesco a caricare i siti delle sorgenti: ${(e as Error).message}`);
     }
   }, []);
 
@@ -116,6 +140,7 @@ function CronHistoryTab() {
         <p className="text-gray-400 text-xs">{runs.length} esecuzioni trovate</p>
         <button onClick={load} className="btn btn-ghost text-xs px-3 py-1.5">Aggiorna</button>
       </div>
+      {sourceError && <p role="status" className="text-amber-300 text-xs">{sourceError}</p>}
 
       {runs.map((run) => {
         const isOpen = expanded.has(run.id);
@@ -138,7 +163,9 @@ function CronHistoryTab() {
               <span className={`shrink-0 inline-flex px-2 py-0.5 text-[11px] font-semibold border ${chipClass}`}>
                 {run.status.toUpperCase()}
               </span>
-              <span className="font-mono text-sm text-white flex-1 truncate">{run.jobKey}</span>
+              <span className="font-mono text-sm text-white flex-1 truncate">
+                {getCronRunDisplayLabel(run.jobKey, sourcesById, parsed)}
+              </span>
               <span className="text-gray-400 text-xs shrink-0 hidden sm:block">
                 {fmtDate(run.startedAt)}
               </span>

@@ -1049,6 +1049,7 @@ export async function GET(request: NextRequest) {
       const partialResult = {
         sourceId: source.id,
         sourceName: source.name,
+        sourceUrl: source.listUrl,
         status: 'partial',
         message: 'Quota AI temporaneamente esaurita: sorgente rinviata al prossimo cron utile.',
         ...checkpoint,
@@ -1070,6 +1071,7 @@ export async function GET(request: NextRequest) {
       const skippedResult = {
         sourceId: source.id,
         sourceName: source.name,
+        sourceUrl: source.listUrl,
         status: 'skipped',
         message: 'Time budget exceeded for this run',
         ...checkpoint,
@@ -1115,7 +1117,9 @@ export async function GET(request: NextRequest) {
     try {
       sourcesProcessed += 1;
       const result = await scrapeOneSource(source, today, dryRun, sourceDeadline);
-      results.push({ sourceId: source.id, sourceName: source.name, ...result });
+      result.sourceName = source.name;
+      result.sourceUrl = source.listUrl;
+      results.push({ sourceId: source.id, ...result });
       const finishedAt = new Date();
       const saved = await finishSourceRun(
         sourceRunModel, sourceRun, leaseOwner, claimedVersion, result, finishedAt,
@@ -1132,8 +1136,14 @@ export async function GET(request: NextRequest) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error(`[VisitPedemontana] Source "${source.name}" failed:`, error);
-      const failedResult = { status: 'error', message, ...checkpoint };
-      results.push({ sourceId: source.id, sourceName: source.name, ...failedResult });
+      const failedResult = {
+        status: 'error',
+        message,
+        sourceName: source.name,
+        sourceUrl: source.listUrl,
+        ...checkpoint,
+      };
+      results.push({ sourceId: source.id, ...failedResult });
       try {
         const finishedAt = new Date();
         const saved = await finishSourceRun(

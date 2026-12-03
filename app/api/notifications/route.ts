@@ -18,7 +18,7 @@ export async function GET() {
       prisma.notification.findMany({
         where: notificationOwnerScope(userId),
         orderBy: { createdAt: "desc" },
-        select: { id: true, category: true, title: true, message: true, href: true, createdAt: true, readAt: true },
+        select: { id: true, category: true, title: true, message: true, href: true, createdAt: true, readAt: true, sourceKey: true },
       }),
       prisma.notification.count({ where: unreadNotificationScope(userId) }),
     ]);

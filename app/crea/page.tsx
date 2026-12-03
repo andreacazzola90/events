@@ -7,7 +7,7 @@ import { trackEvent } from '../lib/analytics';
 import PageHeading from '../components/PageHeading';
 import Link from 'next/link';
 import ImageUploader from '../components/ImageUploader';
-import CreationJobs, { uploadCreationJob, type JobStatus } from './CreationJobs';
+import { useCreationJobs, uploadCreationJob, type JobStatus } from './CreationJobs';
 import CreationProgress, { type CreationPhase } from './CreationProgress';
 import { DuplicateMatch, EventData } from '../types/event';
 import EventDisplay from '../components/EventDisplay';
@@ -673,6 +673,8 @@ export default function CreaEvento() {
         }
     };
 
+    useCreationJobs(jobsUpdate, handleJobUpdate, setJobStatusUnavailable);
+
     const creationPhase: CreationPhase = activeJob?.status
         ?? (completed ? 'done'
             : isPublishingAll || autopilot?.stage === 'ignite' ? 'publishing'
@@ -724,7 +726,7 @@ export default function CreaEvento() {
                                     ? 'Lo pubblichiamo appena è pronto: potrai modificarlo subito dopo.'
                                     : events.length > 0
                                     ? 'Controlla le informazioni estratte e completa i dettagli prima di pubblicare.'
-                                    : 'Carica la locandina o inserisci un link: estrarremo automaticamente le informazioni principali.'
+                                    : 'Carica una locandina o inserisci un link.'
                             }
                         />
                     </div>
@@ -732,12 +734,11 @@ export default function CreaEvento() {
 
                 <div className="editorial-container">
                     <div className="create-content-stack space-y-8">
-                        <CreationProgress phase={creationPhase} unavailable={jobStatusUnavailable} />
                         {/* Creation Methods - Only show if no events extracted */}
                         {events.length === 0 && (
                             <div className="create-methods-grid grid md:grid-cols-2 gap-8">
                                 {/* Image Upload Method - First on Mobile */}
-                                <div className="surface-panel create-method-card p-6 md:p-8 order-1 md:order-2">
+                                <div className="surface-panel create-method-card p-6 md:p-8">
                                     <div className="create-method-intro mb-6 border-b border-black/10 pb-5">
                                         <p className="section-kicker mb-2">Metodo 01</p>
                                         <h2 className="text-2xl font-black text-[#1d1d1b] mb-2">Carica una locandina</h2>
@@ -757,7 +758,7 @@ export default function CreaEvento() {
                                 </div>
 
                                 {/* Link Input Method - Second on Mobile */}
-                                <div className="surface-panel create-method-card p-6 md:p-8 order-2 md:order-1">
+                                <div className="surface-panel create-method-card p-6 md:p-8">
                                     <div className="create-method-intro mb-6 border-b border-black/10 pb-5">
                                         <p className="section-kicker mb-2">Metodo 02</p>
                                         <h2 className="text-2xl font-black text-[#1d1d1b] mb-2">Importa da un link</h2>
@@ -771,6 +772,7 @@ export default function CreaEvento() {
                                             <>
                                                 <input
                                                     type="url"
+                                                    aria-label="Link dell’evento"
                                                     placeholder="https://esempio.it/evento"
                                                     value={linkUrl}
                                                     onChange={(e) => setLinkUrl(e.target.value)}
@@ -792,6 +794,8 @@ export default function CreaEvento() {
                             </div>
                         )}
 
+                        <CreationProgress phase={creationPhase} unavailable={jobStatusUnavailable} />
+
                         {/* Error Display */}
                         {error && (
                             <div role="alert" className="border border-[#d65a38]/40 bg-[#fff7f4] p-6 animate-fadeInUp">
@@ -804,8 +808,6 @@ export default function CreaEvento() {
                                 </div>
                             </div>
                         )}
-
-                        <CreationJobs update={jobsUpdate} onJobUpdate={handleJobUpdate} onStatusUnavailable={setJobStatusUnavailable} />
 
                         {autopilot?.stage === 'stopped' && events.length > 0 && (
                             <div className="surface-panel p-4" data-testid="autopilot-stopped">

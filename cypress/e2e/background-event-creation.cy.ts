@@ -15,7 +15,7 @@ describe('Creazione eventi in background', () => {
     cy.intercept({ method: 'GET', pathname: `${endpoint}/*` }, request => {
       if (!id || !request.url.endsWith(`/${id}`)) return request.reply({ statusCode: 404 });
       request.reply({ body: status === 'published'
-        ? { id, status, events: [{ index: 0, status: 'published', slug: 'concerto-42' }] }
+        ? { id, status, events: [{ index: 0, status: 'published', title: 'Concerto', slug: 'concerto-42' }] }
         : status === 'review'
           ? { id, status, reason: 'duplicate', canReview: true, events: [] }
           : { id, status, events: [] } });
@@ -30,11 +30,11 @@ describe('Creazione eventi in background', () => {
     cy.wait('@enqueue').its('request.headers.content-type').should('eq', 'text/uri-list');
     cy.contains('Puoi lasciare questa pagina').should('be.visible');
     cy.visit('/estensione');
+    cy.get('button[aria-label^="Notifiche"]').click();
     cy.contains('Evento in elaborazione').should('be.visible');
     cy.then(() => { status = 'published'; });
     cy.contains('Pubblicazione completata.', { timeout: 15000 }).should('be.visible');
-    cy.contains('Controlla gli invii').click();
-    cy.contains('Apri evento 1').should('have.attr', 'href', '/events/concerto-42');
+    cy.contains('Apri Concerto').should('have.attr', 'href', '/events/concerto-42');
     cy.get('[data-loading-scene]').should('not.exist');
   });
 
@@ -43,11 +43,9 @@ describe('Creazione eventi in background', () => {
     cy.wait('@enqueue');
     cy.contains('Puoi lasciare questa pagina').should('be.visible');
     cy.visit('/estensione');
+    cy.get('button[aria-label^="Notifiche"]').click();
     cy.then(() => { status = 'review'; });
-    cy.contains('Revisione necessaria', { timeout: 15000 }).should('be.visible');
-    cy.contains('Controlla gli invii').click();
-    cy.contains('già presente').should('be.visible');
-    cy.contains('button', 'Rivedi manualmente').should('be.visible');
+    cy.contains('Serve una revisione', { timeout: 15000 }).should('be.visible');
   });
 
   it('permette di rivedere manualmente un link fermato per duplicato', () => {

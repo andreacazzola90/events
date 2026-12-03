@@ -23,7 +23,7 @@ const phases: Record<CreationPhase, { step: number; title: string; description: 
     publishing: { step: 1, title: 'Pubblicazione in corso', description: 'Stiamo salvando l’evento. Rimani su questa pagina.' },
     done: { step: 2, title: 'Evento pubblicato', description: 'La pubblicazione è stata confermata.' },
     'failed-source': { step: 0, title: 'Invio non riuscito', description: 'Controlla il messaggio qui sotto e riprova.' },
-    failed: { step: 1, title: 'Qualcosa si è fermato', description: 'Controlla il messaggio qui sotto e riprova.' },
+    failed: { step: 1, title: 'Qualcosa si è fermato', description: 'Controlla le notifiche e riprova.' },
     'needs-review': { step: 1, title: 'Serve la tua attenzione', description: 'La creazione automatica si è fermata. Prova con un’altra fonte.' },
 };
 

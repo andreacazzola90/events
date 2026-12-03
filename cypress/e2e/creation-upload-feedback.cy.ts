@@ -10,6 +10,111 @@ describe('Feedback durante il caricamento della locandina', () => {
     cy.visit('/crea');
   });
 
+  for (const [width, height] of [[320, 568], [375, 667], [1280, 720]]) {
+    it(`mostra locandina e link senza scorrere a ${width}x${height}`, () => {
+      cy.viewport(width, height);
+      cy.get('.image-upload-zone').should('be.visible').then($element => {
+        expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
+      });
+      cy.get('input[aria-label="Link dell’evento"]').should('be.visible').then($element => {
+        expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
+      });
+      cy.contains('button', 'Estrai evento').then($element => {
+        expect($element[0].getBoundingClientRect().bottom).to.be.at.most(height);
+      });
+    });
+  }
+
+  it('mostra gli stati nella campanella anche dopo la navigazione senza accesso', () => {
+    let status: 'processing' | 'published' = 'processing';
+    cy.intercept('POST', endpoint, request => {
+      request.reply({ statusCode: 202, body: { id: request.headers['idempotency-key'], status: 'queued' } });
+    }).as('enqueue');
+    cy.intercept('GET', `${endpoint}/*`, request => {
+      request.reply({ body: {
+        id: request.url.split('/').pop(),
+        status,
+        events: status === 'published' ? [{ index: 0, status, title: 'Concerto', slug: 'concerto-42' }] : [],
+      } });
+    });
+    cy.get('input[type="url"]').type('https://example.com/event');
+    cy.contains('button', 'Estrai evento').click();
+    cy.wait('@enqueue');
+    cy.visit('/estensione');
+    cy.contains('Invii in background').should('not.exist');
+    cy.get('button[aria-label^="Notifiche"]').should('have.attr', 'aria-label', 'Notifiche, 1 non lette').click();
+    cy.get('[data-testid="creation-job-status"]').should('contain', 'Evento in elaborazione');
+    cy.contains('button', 'Segna come letta').click();
+    cy.get('button[aria-controls="notification-center-panel"]').should('have.attr', 'aria-label', 'Notifiche');
+    cy.then(() => { status = 'published'; });
+    cy.get('[data-testid="creation-job-status"]', { timeout: 15000 }).should('contain', 'Pubblicazione completata');
+    cy.get('button[aria-controls="notification-center-panel"]').should('have.attr', 'aria-label', 'Notifiche, 1 non lette');
+    cy.contains('Apri Concerto').should('have.attr', 'href', '/events/concerto-42');
+  });
+
+  it('evita notifiche duplicate per un invio associato a un account', () => {
+    const id = 'a55a8879-0c07-41c5-9d51-79517ae199fa';
+    cy.intercept('GET', '/api/auth/session', { body: { user: { id: '1', name: 'Test' }, expires: '2099-01-01' } });
+    cy.intercept('GET', endpoint, { body: { jobs: [{ id }] } });
+    cy.intercept('GET', `${endpoint}/*`, { body: { id, status: 'published', events: [] } }).as('jobStatus');
+    cy.intercept('GET', '/api/notifications', { body: { unreadCount: 1, notifications: [{
+      id: 'notice-1', category: 'creation', title: 'Creazione completata', message: '1 evento creato.',
+      href: '/events/concerto-42', createdAt: '2026-01-01T10:00:00Z', readAt: null, sourceKey: `creation-job:${id}:published`,
+    }] } });
+    cy.reload();
+    cy.wait('@jobStatus');
+    cy.get('button[aria-label^="Notifiche"]').click();
+    cy.contains('Creazione completata').should('be.visible');
+    cy.get('[data-testid="creation-job-status"]').should('not.exist');
+    cy.get('button[aria-controls="notification-center-panel"]').should('have.attr', 'aria-label', 'Notifiche, 1 non lette');
+  });
+
+  it('mantiene visibile lo stato quando le notifiche dell’account non sono disponibili', () => {
+    const id = 'a55a8879-0c07-41c5-9d51-79517ae199fa';
+    cy.intercept('GET', '/api/auth/session', { body: { user: { id: '1', name: 'Test' }, expires: '2099-01-01' } });
+    cy.intercept('GET', endpoint, { body: { jobs: [{ id }] } });
+    cy.intercept('GET', `${endpoint}/*`, { body: { id, status: 'failed', events: [] } }).as('jobStatus');
+    cy.intercept('GET', '/api/notifications', { statusCode: 500, body: {} });
+    cy.reload();
+    cy.wait('@jobStatus');
+    cy.get('button[aria-label^="Notifiche"]').click();
+    cy.get('[data-testid="creation-job-status"]').should('contain', 'Elaborazione non riuscita');
+    cy.contains('[role="alert"]', 'Impossibile caricare le notifiche').should('be.visible');
+  });
+
+  for (const target of ['titolo', 'link']) {
+    it(`chiude le notifiche aprendo ${target} di una notifica`, () => {
+      cy.intercept('GET', '/api/auth/session', { body: { user: { id: '1', name: 'Test' }, expires: '2099-01-01' } });
+      cy.intercept('GET', '/api/notifications', { body: { unreadCount: 1, notifications: [{
+        id: 'notice-1', category: 'creation', title: 'Evento creato', message: 'Evento pronto.',
+        href: '/estensione', createdAt: '2026-01-01T10:00:00Z', readAt: null, sourceKey: null,
+      }] } });
+      cy.intercept('PATCH', '/api/notifications/notice-1', { statusCode: 200, body: {} }).as('read');
+      cy.visit('/estensione');
+      cy.get('button[aria-label^="Notifiche"]').click();
+      cy.contains(target === 'titolo' ? 'Evento creato' : 'Apri').click();
+      cy.wait('@read');
+      cy.get('#notification-center-panel').should('not.exist');
+    });
+  }
+
+  it('chiude le notifiche aprendo un evento da un invio locale', () => {
+    const id = 'a55a8879-0c07-41c5-9d51-79517ae199fa';
+    cy.intercept('GET', `${endpoint}/*`, { body: { id, status: 'published', events: [{
+      index: 0, status: 'published', title: 'Concerto', slug: 'concerto-42',
+    }] } });
+    cy.visit('/estensione', { onBeforeLoad(window) {
+      window.localStorage.setItem(`eventscanner:creation-job:${id}`, JSON.stringify({
+        id, secret: 'test', digest: 'test', createdAt: Date.now(), accepted: true,
+      }));
+    } });
+    cy.get('button[aria-label^="Notifiche"]').click();
+    cy.contains('Apri Concerto').click();
+    cy.get('#notification-center-panel').should('not.exist');
+    cy.window().its('localStorage').invoke('getItem', 'eventscanner:read-creation-jobs')
+      .should('contain', `"${id}":"published"`);
+  });
+
   it('mostra il loader fino alla conferma e poi il messaggio per lasciare la pagina', () => {
     cy.intercept('POST', endpoint, request => {
       request.reply({ delay: 1500, statusCode: 202, body: { id: request.headers['idempotency-key'], status: 'queued' } });

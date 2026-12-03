@@ -1677,6 +1677,33 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
   color: #d65a38;
 }
 
+.create-event-page.page-shell {
+  padding-top: clamp(1rem, 3vw, 2rem);
+}
+
+.create-page-intro .page-heading {
+  min-height: 0;
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+}
+
+.create-page-intro .page-heading-title {
+  font-size: clamp(1.6rem, 3vw, 2.5rem);
+}
+
+.create-page-intro .page-heading-description {
+  margin-top: 0.5rem;
+  line-height: 1.4;
+}
+
+.create-method-intro h2 {
+  font-size: clamp(1.25rem, 2vw, 1.75rem);
+}
+
+.create-event-page .image-upload-zone {
+  padding: 1.5rem;
+}
+
 .page-heading-description {
   max-width: 40rem;
   margin: 0.75rem 0 0;
@@ -1941,7 +1968,11 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
   }
 
   .create-page-intro {
-    margin-bottom: 1rem;
+    margin-bottom: 0;
+  }
+
+  .create-page-intro .page-heading-kicker {
+    display: none;
   }
 
   .create-content-stack > :not(:last-child) {
@@ -1957,7 +1988,7 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
   }
 
   .create-method-card {
-    padding: 1rem;
+    padding: 0.75rem;
   }
 
   .create-method-intro {
@@ -1975,9 +2006,9 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
     font-size: 1.05rem;
   }
 
-  .image-upload-zone {
-    min-height: 8rem;
-    padding: 1rem;
+  .create-event-page .image-upload-zone {
+    min-height: 5rem;
+    padding: 0.5rem;
     border-width: 1px;
     border-color: rgba(214, 90, 56, 0.35);
     background: var(--background-soft);
@@ -1989,8 +2020,8 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
 
   .image-upload-symbol {
     display: inline-grid;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 2rem;
+    height: 2rem;
     place-items: center;
     margin: 0 auto;
     border: 1px solid var(--accent);
@@ -2058,7 +2089,11 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
 
 @media (max-width: 360px) {
   .app-header-inner .site-brand {
-    font-size: 0.9rem;
+    margin-left: -0.5rem;
+  }
+
+  .app-header-inner .site-brand > span {
+    font-size: 0.75rem;
   }
 }
 

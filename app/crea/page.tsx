@@ -8,6 +8,7 @@ import PageHeading from '../components/PageHeading';
 import Link from 'next/link';
 import ImageUploader from '../components/ImageUploader';
 import CreationJobs, { uploadCreationJob, type JobStatus } from './CreationJobs';
+import CreationProgress, { type CreationPhase } from './CreationProgress';
 import { DuplicateMatch, EventData } from '../types/event';
 import EventDisplay from '../components/EventDisplay';
 import MultipleEventsEditor from '../components/MultipleEventsEditor';
@@ -110,6 +111,7 @@ export default function CreaEvento() {
     const [activeJob, setActiveJob] = useState<{ id?: string; status: 'sending' | 'queued' | 'processing' } | null>(null);
     const [jobStatusUnavailable, setJobStatusUnavailable] = useState(false);
     const [jobDone, setJobDone] = useState(false);
+    const [jobOutcome, setJobOutcome] = useState<'failed' | 'needs-review' | null>(null);
     const [completed, setCompleted] = useState<{ events: { slug: string; title: string }[]; count: number } | null>(null);
     const autoPublishRef = useRef(true);
     const [autopilot, setAutopilot] = useState<AutopilotState | null>(null);
@@ -150,6 +152,8 @@ export default function CreaEvento() {
 
     const beginDraftScan = (): DraftImageScan => {
         cancelAutopilot();
+        setJobOutcome(null);
+        setCompleted(null);
         setLoadingLink(false);
         const scanId = ++draftScanId.current;
         imageCropId.current++;
@@ -204,6 +208,7 @@ export default function CreaEvento() {
         settledDrafts.current = new WeakSet();
         savedBatch.current = { count: 0, events: [] };
         setCompleted(null);
+        setJobOutcome(null);
         draftScanId.current++;
         imageCropId.current++;
         pendingImageCrop.current?.cancel();
@@ -605,6 +610,9 @@ export default function CreaEvento() {
 
     const sendBackground = async (input: File | string) => {
         setError(null);
+        setJobOutcome(null);
+        setCompleted(null);
+        setJobDone(false);
         setActiveJob({ status: 'sending' });
         try {
             const receipt = await uploadCreationJob(input);
@@ -658,11 +666,19 @@ export default function CreaEvento() {
             setActiveJob(null);
             setJobDone(true);
         } else if (job.status === 'review' || job.status === 'failed') {
+            setJobOutcome(job.status === 'review' ? 'needs-review' : 'failed');
             setActiveJob(null);
         } else if (job.status !== activeJob.status) {
             setActiveJob({ id: job.id, status: job.status });
         }
     };
+
+    const creationPhase: CreationPhase = activeJob?.status
+        ?? (completed ? 'done'
+            : isPublishingAll || autopilot?.stage === 'ignite' ? 'publishing'
+                : imageScanPhase || processingSharedImage || autopilotActive ? 'preparing'
+                    : events.length ? 'review'
+                        : jobOutcome ?? (error ? 'failed-source' : 'choose'));
 
     return (
         <>
@@ -716,6 +732,7 @@ export default function CreaEvento() {
 
                 <div className="editorial-container">
                     <div className="create-content-stack space-y-8">
+                        <CreationProgress phase={creationPhase} unavailable={jobStatusUnavailable} />
                         {/* Creation Methods - Only show if no events extracted */}
                         {events.length === 0 && (
                             <div className="create-methods-grid grid md:grid-cols-2 gap-8">
@@ -922,24 +939,20 @@ export default function CreaEvento() {
                 </section>
             )}
             {(activeJob || jobDone) && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white p-4">
-                    <section className="surface-panel w-full max-w-sm p-6 text-center shadow-xl" role="status" aria-live="polite" data-testid="creation-upload-loader">
+                <div className="creation-overlay fixed inset-0 z-[100] flex items-center justify-center p-4">
+                    <section className="creation-overlay-card w-full" data-testid="creation-upload-loader">
+                        <CreationProgress phase={jobDone ? 'done' : activeJob?.status ?? 'sending'} unavailable={jobStatusUnavailable} compact />
                         {jobDone ? (
-                            <>
-                                <CheckCircle2 className="mx-auto mb-4 h-12 w-12 text-green-600" aria-hidden="true" data-testid="creation-upload-done" />
-                                <p className="font-semibold mb-4">Evento caricato sul server</p>
+                            <div className="creation-overlay-actions">
+                                <CheckCircle2 className="h-5 w-5 text-green-600" aria-hidden="true" data-testid="creation-upload-done" />
                                 <Link href="/" className="btn btn-primary inline-block">Torna alla homepage</Link>
-                            </>
+                            </div>
                         ) : (
-                            <>
-                                <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin motion-reduce:animate-none text-[#b9432b]" aria-hidden="true" />
-                                <p className="font-semibold">{activeJob?.status === 'sending' ? 'Caricamento in corso' : 'Elaborazione in corso'}</p>
-                                <p>{activeJob?.status === 'sending'
-                                    ? 'Sto inviando la fonte. Attendi la conferma.'
-                                    : jobStatusUnavailable
-                                        ? 'Aggiornamento temporaneamente non disponibile. Riproviamo tra poco.'
-                                        : 'Fonte ricevuta, sto creando l’evento.'}</p>
-                            </>
+                            <div className="creation-overlay-note">
+                                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                {activeJob?.status === 'sending' ? 'Invio in corso' : 'Lavoriamo anche in background'}
+                                {activeJob?.status !== 'sending' && <Link href="/">Torna alla homepage</Link>}
+                            </div>
                         )}
                     </section>
                 </div>

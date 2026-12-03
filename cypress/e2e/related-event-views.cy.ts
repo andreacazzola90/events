@@ -110,6 +110,89 @@ describe("Related event views", () => {
     });
   }
 
+  it("shows a scroll hint only for carousels with overflowing cards", () => {
+    cy.viewport(390, 844);
+    setMotionPreference("reduce");
+    visitRelatedEvents();
+
+    for (const section of ["same-day", "similar"]) {
+      cy.get(`[data-related-section='${section}']`)
+        .should("have.attr", "aria-describedby", `${section}-events-scroll-hint`);
+      cy.get(`#${section}-events-scroll-hint`).should("be.visible").and("contain", "Scorri le card")
+        .find("svg").should(icon => expect(getComputedStyle(icon[0]).animationName).to.equal("none"));
+    }
+
+    cy.get("[data-related-section='same-day'] .event-card").each(card => {
+      card[0].style.flexBasis = "10%";
+    });
+    cy.get("#same-day-events-scroll-hint").should("not.exist");
+    cy.get("[data-related-section='same-day'] .event-card").each(card => {
+      card[0].style.removeProperty("flex-basis");
+    });
+    cy.get("#same-day-events-scroll-hint").should("be.visible");
+
+    cy.contains(".related-events-controls button", "Griglia").click({ scrollBehavior: "center" });
+    cy.get(".related-events-scroll-hint").should("not.exist");
+    cy.get("[data-related-section]").should("not.have.attr", "aria-describedby");
+    cy.contains(".related-events-controls button", "Carosello").click({ scrollBehavior: "center" });
+    cy.get(".related-events-scroll-hint").should("have.length", 2);
+  });
+
+  it("scrolls both carousels over the cards without a visible scrollbar", () => {
+    cy.viewport(390, 844);
+    setMotionPreference("reduce");
+    visitRelatedEvents();
+
+    for (const section of ["same-day", "similar"]) {
+      showSection(section);
+      cy.get(`[data-related-section='${section}']`).should(track => {
+        expect(getComputedStyle(track[0]).scrollbarWidth).to.equal("none");
+        expect(getComputedStyle(track[0], "::-webkit-scrollbar").display).to.equal("none");
+      }).then(track => {
+        track[0].scrollLeft = 0;
+        const event = new WheelEvent("wheel", { deltaY: 400, bubbles: true, cancelable: true });
+        track[0].querySelector(".event-card")!.dispatchEvent(event);
+        expect(event.defaultPrevented).to.equal(true);
+      });
+      cy.get(`[data-related-section='${section}']`).should(track => expect(track[0].scrollLeft).to.be.greaterThan(0));
+    }
+
+    cy.contains(".related-events-controls button", "Griglia").click({ scrollBehavior: "center" });
+    cy.get("[data-related-section='similar']").then(track => {
+      const event = new WheelEvent("wheel", { deltaY: 400, bubbles: true, cancelable: true });
+      track[0].querySelector(".event-card")!.dispatchEvent(event);
+      expect(event.defaultPrevented).to.equal(false);
+    });
+  });
+
+  it("drags cards with a mouse without breaking ordinary link clicks", () => {
+    cy.viewport(390, 844);
+    setMotionPreference("reduce");
+    visitRelatedEvents();
+    cy.location("pathname").as("relatedPath");
+    showSection("same-day");
+    cy.get("[data-related-section='same-day']").then(async track => {
+      track[0].scrollLeft = 0;
+      const bounds = track[0].getBoundingClientRect();
+      const send = (type: string, x: number, buttons: number) => Cypress.automation("remote:debugger:protocol", {
+        command: "Input.dispatchMouseEvent",
+        params: { type, x, y: bounds.top + bounds.height / 2, button: "left", buttons, clickCount: 1 },
+      });
+      await send("mouseMoved", bounds.left + bounds.width * 0.75, 0);
+      await send("mousePressed", bounds.left + bounds.width * 0.75, 1);
+      await send("mouseMoved", bounds.left + bounds.width * 0.25, 1);
+      await send("mouseReleased", bounds.left + bounds.width * 0.25, 0);
+    });
+    cy.get("[data-related-section='same-day']").should(track => expect(track[0].scrollLeft).to.be.greaterThan(0));
+    cy.get<string>("@relatedPath").then(path => cy.location("pathname").should("equal", path));
+    cy.get("[data-related-section='same-day'] a.event-card-image-link").first().then(link => {
+      link[0].addEventListener("click", event => {
+        event.preventDefault();
+        link[0].dataset.clicked = "true";
+      }, { once: true });
+    }).click().should("have.attr", "data-clicked", "true");
+  });
+
   it("animates visible carousels on entry and after switching back, with accessible controls", () => {
     cy.viewport(390, 500);
     setMotionPreference("no-preference");

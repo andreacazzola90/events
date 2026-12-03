@@ -104,15 +104,12 @@ describe('Mobile header', () => {
     cy.intercept('GET', '/api/notifications', { body: { notifications, unreadCount: notifications.length } });
     cy.visit('/');
     cy.get('button[aria-label^="Notifiche"]').click();
-    cy.get('#notification-center-panel').should('be.visible').then($panel => {
+    cy.get('#notification-center-panel').should('be.visible').should($panel => {
       const bounds = $panel[0].getBoundingClientRect();
-      const maxHeight = Number.parseFloat(window.getComputedStyle($panel[0]).maxHeight);
-      expect(bounds.left).to.be.at.least(0);
-      expect(bounds.right).to.be.at.most(320);
-      expect(bounds.top).to.be.at.least(0);
-      expect(bounds.bottom).to.be.at.most(568);
-      expect(maxHeight).to.be.greaterThan(0);
-      expect(maxHeight).to.be.lessThan(568);
+      expect(bounds.left).to.equal(0);
+      expect(bounds.right).to.equal(320);
+      expect(bounds.top).to.equal(0);
+      expect(bounds.bottom).to.equal(568);
     });
     cy.get('[data-testid="notification-list"]').then($list => {
       expect($list[0].scrollHeight).to.be.greaterThan($list[0].clientHeight);
@@ -123,6 +120,46 @@ describe('Mobile header', () => {
     cy.get('#notification-center-panel li').first().find('a').should('not.exist');
     cy.get('#notification-center-panel li').last().should('be.visible').find('a')
       .should('have.attr', 'href', '/events/review-event-42/edit');
+    cy.get('#notification-center-panel button[aria-label="Chiudi notifiche"]').click();
+    cy.get('#notification-center-panel').should('not.exist');
+    cy.focused().should('have.attr', 'aria-controls', 'notification-center-panel');
+  });
+
+  it('orders desktop controls and opens a compact full-screen notification dialog', () => {
+    cy.viewport(1280, 800);
+    cy.intercept('GET', '/api/notifications', {
+      body: { notifications: [{
+        id: 'notice', category: 'creation', title: 'Creazione completata',
+        message: '1 evento creato.\n• Concerto', href: '/events/concerto',
+        createdAt: '2026-12-02T12:00:00.000Z', readAt: null,
+      }], unreadCount: 1 },
+    });
+    cy.intercept('GET', '/api/auth/session', {
+      body: { user: { id: '7', name: 'Test User' }, expires: '2099-01-01T00:00:00.000Z' },
+    });
+    cy.visit('/');
+    cy.get('button[aria-controls="notification-center-panel"]').should('have.css', 'cursor', 'pointer').then($bell => {
+      const bell = $bell[0].getBoundingClientRect();
+      cy.get('.mobile-create-control').contains('Crea evento').then($create => {
+        expect(bell.right).to.be.at.most($create[0].getBoundingClientRect().left);
+      });
+      cy.get('.mobile-create-control').find('button[aria-label*="segnalazione"]').then($feedback => {
+        expect($feedback[0].getBoundingClientRect().right).to.be.at.most(bell.left);
+      });
+    });
+    cy.get('button[aria-controls="notification-center-panel"]').click();
+    cy.get('#notification-center-panel').should('have.attr', 'open');
+    cy.get('#notification-center-panel').should($panel => {
+      const bounds = $panel[0].getBoundingClientRect();
+      expect(bounds.width).to.equal(1280);
+      expect(bounds.height).to.equal(800);
+      expect(bounds.left).to.equal(0);
+    });
+    cy.get('#notification-center-title').should('have.css', 'font-size', '20px');
+    cy.get('#notification-center-panel li').should('contain', 'Concerto');
+    cy.get('[data-testid="notification-mark-read"]').should('have.css', 'cursor', 'pointer');
+    cy.get('#notification-center-panel').trigger('cancel');
+    cy.get('#notification-center-panel').should('not.exist');
   });
 
   it('offers a review destination and a per-notification read action', () => {

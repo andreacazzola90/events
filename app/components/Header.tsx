@@ -179,10 +179,12 @@ export default function Header() {
             </button>
           </div>
           <div className="mobile-create-control absolute z-20 flex items-center gap-1 lg:static lg:gap-2">
-            <NotificationCenter isAuthenticated={Boolean(session?.user)} />
             <div className="hidden items-center gap-2 lg:flex">
               {renderInstallControl()}
               <SiteFeedbackWidget />
+            </div>
+            <NotificationCenter isAuthenticated={Boolean(session?.user)} />
+            <div className="hidden items-center lg:flex">
               <TransitionLink
                 href="/crea"
                 className="industrial-link industrial-link-primary no-underline hover:no-underline"

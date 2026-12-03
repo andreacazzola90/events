@@ -605,6 +605,100 @@ body:has(.events-page) .mobile-navigation-dialog [class*="border-black"] {
   right: max(1rem, env(safe-area-inset-right, 0px));
 }
 
+.notification-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.notification-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.notification-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.notification-dialog-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: max(0.5rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) 0.5rem max(1rem, env(safe-area-inset-left, 0px));
+  border-bottom: 1px solid var(--line);
+}
+
+.notification-dialog-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.notification-dialog-header button {
+  color: var(--accent-ink);
+}
+
+.notification-list {
+  padding: 0 max(1rem, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.notification-list > ul,
+.notification-list > p {
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
+.notification-item {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.notification-item-unread {
+  background: var(--accent-soft);
+}
+
+.notification-item p {
+  margin-bottom: 0;
+  color: var(--foreground-muted);
+}
+
+.notification-item p:first-child {
+  color: var(--foreground);
+}
+
+.notification-item time,
+.notification-item span,
+.notification-item button {
+  color: var(--foreground-muted);
+}
+
+.notification-item a {
+  color: var(--accent-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notification-dialog[open] {
+    animation: notification-slide-in 220ms ease-out;
+  }
+}
+
+@keyframes notification-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
 .mobile-navigation-dialog {
   position: fixed;
   inset: 0;

@@ -48,19 +48,22 @@ export function creationNotificationContent(
   href: string | null,
   reviewTitles: string[] = [],
   reason?: string,
+  publishedTitles: string[] = [],
 ) {
   const titles = [...new Set(reviewTitles.map(title => title.trim()).filter(Boolean))];
+  const createdTitles = publishedTitles.map(title => title.trim()).filter(Boolean);
   const reviewMessage = titles.length
     ? `${reason === 'cover-failed' ? 'Il ritaglio della locandina non è stato verificato. Controlla la copertina e i dettagli di questi eventi:' : 'Controlla questi eventi:'}\n${titles.map(title => `• ${title}`).join('\n')}`
     : 'Controlla i dati della fonte per completare la creazione.';
+  const additionalCreatedTitles = createdTitles.filter(title => !titles.includes(title));
   return {
     title: status === "published"
       ? "Creazione completata"
       : status === "review" ? "Serve una revisione" : "Creazione non riuscita",
     message: status === "published"
-      ? `${publishedCount} ${publishedCount === 1 ? "evento creato" : "eventi creati"}.`
+      ? `${publishedCount} ${publishedCount === 1 ? "evento creato" : "eventi creati"}.${createdTitles.length ? `\n${createdTitles.map(title => `• ${title}`).join('\n')}` : ''}`
       : status === "review"
-        ? reviewMessage
+        ? `${reviewMessage}${additionalCreatedTitles.length ? `\nEventi creati:\n${additionalCreatedTitles.map(title => `• ${title}`).join('\n')}` : ''}`
         : "Non è stato possibile completare l’elaborazione della fonte.",
     href,
   };

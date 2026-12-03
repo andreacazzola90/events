@@ -69,6 +69,7 @@ function creationNotification(job: Pick<EventCreationJob, 'id' | 'ownerId'>, sta
     href,
     reviewTitles,
     outcome.reason,
+    outcome.events.filter(event => event.status === 'published').map(event => event.title),
   );
   return {
     id: randomUUID(),

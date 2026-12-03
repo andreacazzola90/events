@@ -9,8 +9,14 @@ import { startDraftImageCrop, type DraftImageCrop, type DraftImageScan } from '.
 interface SharedImageHandlerProps {
     onProcessed: (data: EventData | EventData[], imageUrl: string, debugInfo?: any, crop?: DraftImageCrop) => void;
     onStart?: () => DraftImageScan;
-    onError?: (message: string) => void;
+    onError?: (message: string, options?: { notifyUser?: boolean }) => void;
     onBackgroundUpload?: (file: File) => Promise<void>;
+}
+
+class SharedImageNotFoundError extends Error {
+    constructor() {
+        super('Impossibile recuperare immagine condivisa.');
+    }
 }
 
 /**
@@ -62,6 +68,7 @@ export default function SharedImageHandler({ onProcessed, onStart, onError, onBa
                         sharedFileRequest.current = {
                             id: shareId,
                             result: fetch(`/api/share-target?shareId=${encodeURIComponent(shareId)}`).then(async response => {
+                                if (response.status === 404) throw new SharedImageNotFoundError();
                                 if (!response.ok) throw new Error('Impossibile recuperare immagine condivisa.');
                                 return response.blob();
                             }),
@@ -124,11 +131,16 @@ export default function SharedImageHandler({ onProcessed, onStart, onError, onBa
                     handedOff = true;
                 } catch (err) {
                     if (!isCurrent()) return;
-                    console.error('[PWA] Error handling shared data:', err);
+                    const sharedImageNotFound = err instanceof SharedImageNotFoundError;
+                    if (sharedImageNotFound) {
+                        console.warn('[PWA] Shared image is no longer available:', err);
+                    } else {
+                        console.error('[PWA] Error handling shared data:', err);
+                    }
                     const message = err instanceof Error
                         ? err.message
                         : 'Errore durante la scansione dell\'immagine condivisa.';
-                    onError?.(message);
+                    onError?.(message, { notifyUser: !sharedImageNotFound });
                 } finally {
                     if (!handedOff) crop?.cancel();
                     if (!handedOff && originalImageUrl) URL.revokeObjectURL(originalImageUrl);

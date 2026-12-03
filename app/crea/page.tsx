@@ -700,8 +700,9 @@ export default function CreaEvento() {
                         setProcessingSharedImage(true);
                         return beginDraftScan();
                     }}
-                    onError={(message) => {
+                    onError={(message, options) => {
                         setProcessingSharedImage(false);
+                        if (options?.notifyUser === false) return;
                         setError(message);
                         toast.error(message);
                     }}

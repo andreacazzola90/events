@@ -125,7 +125,7 @@ describe('Mobile header', () => {
     cy.focused().should('have.attr', 'aria-controls', 'notification-center-panel');
   });
 
-  it('orders desktop controls and opens a compact full-screen notification dialog', () => {
+  it('orders desktop controls and opens a notification panel on the right', () => {
     cy.viewport(1280, 800);
     cy.intercept('GET', '/api/notifications', {
       body: { notifications: [{
@@ -155,9 +155,10 @@ describe('Mobile header', () => {
     cy.get('#notification-center-panel').should('have.attr', 'open');
     cy.get('#notification-center-panel').should($panel => {
       const bounds = $panel[0].getBoundingClientRect();
-      expect(bounds.width).to.equal(1280);
+      expect(bounds.width).to.equal(300);
       expect(bounds.height).to.equal(800);
-      expect(bounds.left).to.equal(0);
+      expect(bounds.right).to.equal(1280);
+      expect(bounds.left).to.equal(980);
     });
     cy.get('#notification-center-title').should('have.css', 'font-size', '20px');
     cy.get('#notification-center-panel li').should('contain', 'Concerto');

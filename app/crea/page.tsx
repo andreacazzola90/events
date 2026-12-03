@@ -613,6 +613,7 @@ export default function CreaEvento() {
         setJobOutcome(null);
         setCompleted(null);
         setJobDone(false);
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
         setActiveJob({ status: 'sending' });
         try {
             const receipt = await uploadCreationJob(input);
@@ -961,16 +962,16 @@ export default function CreaEvento() {
                         </fieldset>
                     </div>
                 </div>
+                {(loadingLink || imageScanPhase || processingSharedImage || autopilotActive || completed) && !activeJob && (
+                    <section className="editorial-container surface-panel p-6 space-y-3" role="status">
+                        <p>{completed ? 'Pubblicazione completata.' : creationLoadingMessage || 'Preparazione e pubblicazione in corso.'}</p>
+                        {!completed && <p>Attendi su questa pagina: l’elaborazione corrente potrebbe interrompersi se la lasci.</p>}
+                        {completed?.events.map(({ slug, title }) => (
+                            <Link className="underline mr-3" key={slug} href={`/events/${slug}`}>Apri {title}</Link>
+                        ))}
+                    </section>
+                )}
             </main>
-            {(loadingLink || imageScanPhase || processingSharedImage || autopilotActive || completed) && !activeJob && (
-                <section className="editorial-container surface-panel p-6 space-y-3" role="status">
-                    <p>{completed ? 'Pubblicazione completata.' : creationLoadingMessage || 'Preparazione e pubblicazione in corso.'}</p>
-                    {!completed && <p>Attendi su questa pagina: l’elaborazione corrente potrebbe interrompersi se la lasci.</p>}
-                    {completed?.events.map(({ slug, title }) => (
-                        <Link className="underline mr-3" key={slug} href={`/events/${slug}`}>Apri {title}</Link>
-                    ))}
-                </section>
-            )}
         </>
     );
 }

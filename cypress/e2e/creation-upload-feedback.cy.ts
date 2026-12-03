@@ -28,6 +28,16 @@ describe('Feedback durante il caricamento della locandina', () => {
     });
   }
 
+  it('estende sfumature e forme alla pagina di creazione mobile', () => {
+    cy.viewport(320, 568);
+    cy.get('.create-event-page').should('have.css', 'background-image').and('include', 'radial-gradient');
+    cy.get('.create-method-card').first().should('have.css', 'border-radius', '16px');
+    cy.document().then(document => {
+      expect(document.documentElement.scrollWidth).to.equal(document.documentElement.clientWidth);
+    });
+    cy.get('button[aria-label="Apri menu"]').should('be.visible');
+  });
+
   it('mostra gli stati nella campanella anche dopo la navigazione senza accesso', () => {
     let status: 'processing' | 'published' = 'processing';
     cy.intercept('POST', endpoint, request => {
@@ -156,6 +166,7 @@ describe('Feedback durante il caricamento della locandina', () => {
         expect($body.css('background-image')).to.include('linear-gradient');
       });
       cy.get('main.create-event-page').should('have.class', 'create-page-processing');
+      cy.get('main.create-event-page').should('have.css', 'background-image').and('include', 'radial-gradient');
       cy.get('.creation-overlay').then($overlay => {
         expect($overlay.css('position')).to.equal('static');
         const bounds = $overlay[0].getBoundingClientRect();
@@ -173,14 +184,26 @@ describe('Feedback durante il caricamento della locandina', () => {
       .and('have.css', 'background-color', 'rgb(34, 33, 31)');
   });
 
-  it('dispone i metodi di creazione in verticale anche su desktop', () => {
+  it('mostra forme e sfumature anche su desktop, mantenendo i metodi in verticale', () => {
     cy.viewport(1280, 800);
     cy.visit('/crea');
+    cy.get('.create-event-page').should('have.css', 'background-image').and('include', 'radial-gradient');
+    cy.get('.create-method-card').first().should('have.css', 'border-radius', '16px');
+    cy.get('.creation-progress-node').first().should('have.css', 'border-radius', '50%');
     cy.get('.create-methods-grid > *').should('have.length', 2).then($cards => {
       const upload = $cards[0].getBoundingClientRect();
       const link = $cards[1].getBoundingClientRect();
       expect(upload.bottom).to.be.at.most(link.top);
     });
+    cy.intercept('POST', endpoint, request => {
+      request.reply({ statusCode: 202, body: { id: request.headers['idempotency-key'], status: 'queued' } });
+    }).as('enqueue');
+    cy.get('input[type="url"]').type('https://example.com/event');
+    cy.contains('button', 'Estrai evento').click();
+    cy.wait('@enqueue');
+    cy.get('.create-page-processing').should('have.css', 'background-image').and('include', 'radial-gradient');
+    cy.get('[data-testid="creation-progress"]').should('be.visible');
+    cy.window().its('scrollY').should('equal', 0);
   });
 
   it('rimuove il loader e mostra un errore senza confermare un caricamento fallito', () => {

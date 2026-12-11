@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '../../../../../lib/auth-helpers';
 import { prisma } from '../../../../../lib/prisma';
 import {
-  INSTAGRAM_OAUTH_STATE_COOKIE, InstagramScanError, exchangeInstagramCode, findInstagramBusinessAccount, instagramAppOrigin, instagramStateMatches,
+  INSTAGRAM_OAUTH_STATE_COOKIE, InstagramScanError, exchangeInstagramCode, findInstagramBusinessAccount,
+  hasInstagramContentPublishPermission, instagramAppOrigin, instagramStateMatches,
 } from '../../../../../../lib/instagram-scan-connection';
 import { saveInstagramConnection } from '../../../../../../lib/instagram-scan-store';
 
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, type: true } });
     if (user?.role !== 'admin' && user?.type !== 'admin') return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     const params = request.nextUrl.searchParams;
-    const [cookieUser, expectedState] = (request.cookies.get(INSTAGRAM_OAUTH_STATE_COOKIE)?.value || '').split('.');
+    const [cookieUser, expectedState, authorizationMode] = (request.cookies.get(INSTAGRAM_OAUTH_STATE_COOKIE)?.value || '').split('.');
     if (cookieUser !== String(userId) || !instagramStateMatches(params.get('state'), expectedState)) return finish('state_invalid');
     if (params.get('error')) return finish('denied');
     const code = params.get('code');
@@ -33,8 +34,11 @@ export async function GET(request: NextRequest) {
       const signal = AbortSignal.timeout(25_000);
       const { token, expiresAt } = await exchangeInstagramCode(code, signal);
       const account = await findInstagramBusinessAccount(token, signal);
-      await saveInstagramConnection(userId, { ...account, token, expiresAt });
-      return finish('connected');
+      const requestPublishing = authorizationMode === 'publishing';
+      const publishingGranted = requestPublishing ? await hasInstagramContentPublishPermission(token, signal) : false;
+      if (requestPublishing && !publishingGranted) return finish('publish_permission_missing');
+      await saveInstagramConnection(userId, { ...account, token, expiresAt, instagramContentPublishGranted: publishingGranted });
+      return finish(requestPublishing ? 'publishing_connected' : 'connected');
     } catch (error) {
       const known = error instanceof InstagramScanError ? error.code : 'instagram_oauth_failed';
       return finish(known === 'instagram_business_account_missing' ? 'no_business_account' : known === 'instagram_key_not_configured' ? 'not_configured' : 'oauth_failed');

@@ -15,7 +15,7 @@ import { normalizeCategory, normalizePrice, toIsoDate } from './event-utils';
 import { getEventStartTime } from './event-display';
 import { geocodeLocation } from './geocoding';
 import { invalidatePublicEvents } from './public-event-cache';
-import { JOB_HISTORY_TTL_MS, JOB_LEASE_MS, MAX_JOB_ATTEMPTS, jobHash, retryJobAt } from './event-creation-job-policy';
+import { JOB_HISTORY_TTL_MS, JOB_LEASE_MS, MAX_JOB_ATTEMPTS, MAX_JOB_IMAGE_PIXELS, MAX_JOB_PROCESSING_SIDE, jobHash, retryJobAt } from './event-creation-job-policy';
 import { savePosterFingerprint } from './poster-fingerprint';
 import type { EventData } from '../app/types/event';
 import { parseEventSeoFields } from './event-seo-fields';
@@ -159,12 +159,21 @@ async function processJob(job: Claim, signal: AbortSignal) {
     await processLinkJob(job, signal);
     return;
   }
-  const input = new File([new Uint8Array(job.input!)], 'locandina', { type: job.mimeType });
+  const original = Buffer.from(job.input!);
+  const metadata = await sharp(original, { limitInputPixels: MAX_JOB_IMAGE_PIXELS }).metadata();
+  let input = new File([new Uint8Array(original)], 'locandina', { type: job.mimeType });
+  if (Math.max(metadata.width ?? 0, metadata.height ?? 0) > MAX_JOB_PROCESSING_SIDE) {
+    const image = sharp(original, { limitInputPixels: MAX_JOB_IMAGE_PIXELS }).rotate()
+      .resize({ width: MAX_JOB_PROCESSING_SIDE, height: MAX_JOB_PROCESSING_SIDE, fit: 'inside', withoutEnlargement: true });
+    const isJpeg = job.mimeType === 'image/jpeg';
+    const resized = await (isJpeg ? image.jpeg({ quality: 95 }) : image.png()).toBuffer();
+    input = new File([new Uint8Array(resized)], 'locandina', { type: isJpeg ? 'image/jpeg' : 'image/png' });
+  }
   const fingerprint = jobHash(job.input!);
   const { crop } = await verifyPosterCover(input, job.ownerId ?? undefined, signal);
   const cropNeedsReview = !crop;
   signal.throwIfAborted();
-  const poster = await sharp(crop ?? Buffer.from(job.input!)).rotate().jpeg({ quality: 90 }).toBuffer();
+  const poster = await sharp(crop ?? Buffer.from(await input.arrayBuffer())).rotate().jpeg({ quality: 90 }).toBuffer();
   const { events: candidates } = await scanPosterImage(new File([new Uint8Array(poster)], 'locandina.jpg', { type: 'image/jpeg' }), signal, true);
   const identities = new Set<string>();
   const results: JobEvent[] = [];

@@ -12,6 +12,7 @@ import {
   getDueStorySlot,
   type InstagramStorySettingsRecord,
 } from "../../../../lib/instagram-story-settings";
+import { decryptInstagramToken as decryptScanToken, InstagramScanError, verifyInstagramPublishingAccount } from "../../../../lib/instagram-scan-connection";
 
 export const maxDuration = 60;
 
@@ -374,16 +375,16 @@ async function loadStorySettings(): Promise<{
     const record = await prisma.instagramStorySettings.findUnique({ where: { id: "global" } });
     return { record, available: true };
   } catch (error) {
-    // Table may be missing until the migration is applied: fall back to env config.
-    console.warn(
-      "[Instagram Story Cron] Settings unavailable, using env fallback:",
-      error instanceof Error ? error.message : error,
-    );
-    return { record: null, available: false };
+    // Keep legacy env support only when the table is genuinely not migrated; outages must fail closed.
+    const missingTable = Boolean(error && typeof error === "object" &&
+      "code" in error && (error as { code?: unknown }).code === "P2021") ||
+      /relation ["']?InstagramStorySettings["']? does not exist/i.test(String(error));
+    if (missingTable) return { record: null, available: false };
+    throw new Error("instagram_story_settings_unavailable");
   }
 }
 
-function resolveCredentials(record: InstagramStorySettingsRecord | null): InstagramCredentials | null {
+function resolveLegacyCredentials(record: InstagramStorySettingsRecord | null): InstagramCredentials | null {
   const igUserId = record?.igUserId || process.env.INSTAGRAM_IG_USER_ID || "";
   const accessToken = record?.accessTokenEncrypted
     ? decryptInstagramToken(record.accessTokenEncrypted)
@@ -397,14 +398,68 @@ function resolveCredentials(record: InstagramStorySettingsRecord | null): Instag
   };
 }
 
+async function resolvePublishCredentials(record: InstagramStorySettingsRecord | null): Promise<InstagramCredentials | null> {
+  if (record?.selectedInstagramScanUserId != null || record?.selectedInstagramScanIgUserId != null) {
+    const selectedUserId = record.selectedInstagramScanUserId;
+    const selectedIgUserId = record.selectedInstagramScanIgUserId;
+    if (typeof selectedUserId !== "number" || !Number.isInteger(selectedUserId) || selectedUserId < 1 ||
+      typeof selectedIgUserId !== "string" || !/^\d{5,30}$/.test(selectedIgUserId)) {
+      throw new Error("instagram_selected_connection_unavailable");
+    }
+    const connection = await prisma.instagramScanConnection.findUnique({
+      where: { userId: selectedUserId },
+      select: {
+        igUserId: true, encryptedToken: true, status: true, instagramContentPublishGranted: true,
+        user: { select: { role: true, type: true } },
+      },
+    });
+    if (connection?.user?.role !== "admin" && connection?.user?.type !== "admin") {
+      throw new Error("instagram_selected_connection_unavailable");
+    }
+    if (connection.status !== "active" || !connection.encryptedToken) {
+      throw new Error("instagram_selected_connection_unavailable");
+    }
+    if (connection.igUserId !== selectedIgUserId) throw new Error("instagram_selected_connection_unavailable");
+    if (!connection.instagramContentPublishGranted) throw new Error("instagram_permission_denied");
+    let accessToken: string;
+    try { accessToken = decryptScanToken(connection.encryptedToken); }
+    catch { throw new Error("instagram_selected_connection_unavailable"); }
+    try { await verifyInstagramPublishingAccount(accessToken, connection.igUserId); }
+    catch (error) {
+      if (error instanceof InstagramScanError) throw new Error(error.code);
+      throw new Error("instagram_unavailable");
+    }
+    return {
+      igUserId: connection.igUserId,
+      accessToken,
+      graphApiVersion: record?.graphApiVersion || process.env.INSTAGRAM_GRAPH_API_VERSION || DEFAULT_GRAPH_API_VERSION,
+    };
+  }
+  return resolveLegacyCredentials(record);
+}
+
+function safePublishMessage(code: string): string {
+  switch (code) {
+    case "instagram_selected_connection_unavailable":
+      return "Connessione Instagram selezionata non più disponibile. Ricollega il tuo account o scegli esplicitamente le credenziali manuali.";
+    case "instagram_permission_denied":
+      return "Permesso Instagram mancante o revocato. Autorizza nuovamente instagram_content_publish.";
+    case "instagram_token_expired":
+      return "La connessione Instagram è scaduta o revocata. Ricollega l'account.";
+    case "instagram_unavailable":
+      return "Instagram non è raggiungibile. Riprova più tardi.";
+    case "instagram_credentials_missing":
+      return "Credenziali Instagram mancanti: seleziona un account autorizzato o configura le credenziali manuali.";
+    default:
+      return "Pubblicazione Instagram non riuscita. Verifica la connessione e i permessi.";
+  }
+}
+
 async function updateStorySettings(data: Record<string, unknown>) {
   try {
     await prisma.instagramStorySettings.update({ where: { id: "global" }, data });
   } catch (error) {
-    console.warn(
-      "[Instagram Story Cron] Unable to persist run state:",
-      error instanceof Error ? error.message : error,
-    );
+    console.warn("[Instagram Story Cron] Unable to persist run state");
   }
 }
 
@@ -422,12 +477,24 @@ async function claimStorySlot(slot: string, now: Date, autoPublish: boolean): Pr
   return claimed.count === 1;
 }
 
-async function graphRequest(url: string, init?: RequestInit): Promise<any> {
-  const response = await fetch(url, init);
+async function graphRequest(path: string, token: string, body?: URLSearchParams): Promise<any> {
+  const url = new URL(`https://graph.facebook.com/${path}`);
+  const response = await fetch(url, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+    },
+    ...(body ? { body } : {}),
+    signal: AbortSignal.timeout(10_000),
+    redirect: "error",
+    cache: "no-store",
+  });
   const data: any = await response.json().catch(() => ({}));
   if (!response.ok || data?.error) {
-    const message = data?.error?.message || `HTTP ${response.status}`;
-    throw new Error(`Instagram Graph API: ${message}`);
+    const graphCode = Number(data?.error?.code);
+    throw new Error(graphCode === 190 || response.status === 401 ? "instagram_token_expired" :
+      graphCode === 10 || response.status === 403 ? "instagram_permission_denied" : "instagram_unavailable");
   }
   return data;
 }
@@ -437,18 +504,12 @@ async function publishInstagramStory(
   credentials: InstagramCredentials,
 ): Promise<InstagramPublishResult> {
   const { igUserId, accessToken, graphApiVersion } = credentials;
-  const graphBaseUrl = `https://graph.facebook.com/${graphApiVersion}`;
-  const formHeaders = { "Content-Type": "application/x-www-form-urlencoded" };
+  const graphBase = `${graphApiVersion}/${igUserId}`;
 
-  const createData = await graphRequest(`${graphBaseUrl}/${igUserId}/media`, {
-    method: "POST",
-    headers: formHeaders,
-    body: new URLSearchParams({
+  const createData = await graphRequest(`${graphBase}/media`, accessToken, new URLSearchParams({
       image_url: imageUrl,
       media_type: "STORIES",
-      access_token: accessToken,
-    }),
-  });
+    }));
   if (!createData?.id) {
     throw new Error("Instagram media container creation failed: missing container id");
   }
@@ -456,9 +517,7 @@ async function publishInstagramStory(
 
   // Image containers are usually ready immediately; wait briefly if not.
   for (let attempt = 0; attempt < 10; attempt++) {
-    const status = await graphRequest(
-      `${graphBaseUrl}/${containerId}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`,
-    );
+    const status = await graphRequest(`${graphApiVersion}/${containerId}?fields=status_code`, accessToken);
     if (status?.status_code === "FINISHED" || !status?.status_code) break;
     if (status.status_code === "ERROR" || status.status_code === "EXPIRED") {
       throw new Error(`Instagram media container status: ${status.status_code}`);
@@ -466,14 +525,9 @@ async function publishInstagramStory(
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 
-  const publishData = await graphRequest(`${graphBaseUrl}/${igUserId}/media_publish`, {
-    method: "POST",
-    headers: formHeaders,
-    body: new URLSearchParams({
+  const publishData = await graphRequest(`${graphBase}/media_publish`, accessToken, new URLSearchParams({
       creation_id: containerId,
-      access_token: accessToken,
-    }),
-  });
+    }));
   if (!publishData?.id) {
     throw new Error("Instagram story publish failed: missing media id");
   }
@@ -524,6 +578,18 @@ export async function GET(request: NextRequest) {
 
     const shouldPublishToInstagram =
       publishParam === "1" ? true : publishParam === "0" ? false : autoPublish;
+    let credentials: InstagramCredentials | null = null;
+    if (shouldPublishToInstagram) {
+      try {
+        credentials = await resolvePublishCredentials(record);
+        if (!credentials) throw new Error("instagram_credentials_missing");
+      } catch (error) {
+        const code = error instanceof Error && /^instagram_[a-z_]+$/.test(error.message)
+          ? error.message : "instagram_unavailable";
+        if (available) await updateStorySettings({ lastError: code });
+        throw new Error(code);
+      }
+    }
 
     const { start, end } = getStoryWindowFromDate(now);
 
@@ -631,11 +697,8 @@ export async function GET(request: NextRequest) {
     };
 
     if (shouldPublishToInstagram) {
-      const credentials = resolveCredentials(record);
       if (!credentials) {
-        throw new Error(
-          "Credenziali Instagram mancanti: imposta ID account e access token nel tab Instagram dell'admin",
-        );
+        throw new Error("instagram_credentials_missing");
       }
       // Publish the immutable archive copy so Instagram never fetches a cached "latest".
       try {
@@ -652,12 +715,14 @@ export async function GET(request: NextRequest) {
           await updateStorySettings({ lastMediaId: instagramPublish.mediaId, lastError: null });
         }
       } catch (publishError) {
+        const code = publishError instanceof Error && /^instagram_[a-z_]+$/.test(publishError.message)
+          ? publishError.message : "instagram_unavailable";
         if (available) {
           await updateStorySettings({
-            lastError: publishError instanceof Error ? publishError.message : "Unknown error",
+            lastError: code,
           });
         }
-        throw publishError;
+        throw new Error(code);
       }
     } else {
       instagramStory = {
@@ -681,11 +746,12 @@ export async function GET(request: NextRequest) {
       instagramStory,
     });
   } catch (error) {
-    console.error("[Instagram Story Cron] Error:", error);
+    const code = error instanceof Error && /^instagram_[a-z_]+$/.test(error.message) ? error.message : "instagram_unavailable";
+    console.error("[Instagram Story Cron] Story generation failed:", code);
     return NextResponse.json(
       {
         error: "Failed to generate weekly Instagram story image",
-        details: error instanceof Error ? error.message : "Unknown error",
+        details: safePublishMessage(code),
       },
       { status: 500 },
     );

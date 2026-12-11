@@ -1,6 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 export const MAX_JOB_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_JOB_IMAGE_PIXELS = 16_000_000;
+export const MAX_JOB_IMAGE_SIDE = 8000;
+export const MAX_JOB_PROCESSING_SIDE = 4000;
 export const MAX_JOB_ATTEMPTS = 3;
 export const JOB_LEASE_MS = 6 * 60_000;
 export const JOB_INPUT_TTL_MS = 72 * 60 * 60_000;

@@ -11,6 +11,8 @@ export type InstagramStorySchedule = {
 export type InstagramStorySettingsRecord = InstagramStorySchedule & {
   igUserId: string | null;
   accessTokenEncrypted: string | null;
+  selectedInstagramScanUserId?: number | null;
+  selectedInstagramScanIgUserId?: string | null;
   graphApiVersion: string;
   lastRunSlot: string | null;
 };

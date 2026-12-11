@@ -15,6 +15,9 @@ type InstagramSettings = {
   lastMediaId: string | null;
   lastError: string | null;
   envFallback: { igUserId: boolean; accessToken: boolean };
+  selectedConnectionConfigured: boolean;
+  selectedConnectionIsMine: boolean;
+  myConnection: { connected: boolean; username: string | null; canPublish: boolean };
 };
 
 type Feedback = { kind: "success" | "error"; text: string } | null;
@@ -31,6 +34,24 @@ const WEEKDAYS = [
 
 const inputClass =
   "mt-1.5 min-h-10 w-full border border-white/15 bg-[#17191f] px-3 text-sm font-normal text-white placeholder:text-gray-500 focus:border-white/50 focus:outline-none";
+
+const destinationErrors: Record<string, string> = {
+  instagram_permission_denied: "Meta non conferma il permesso di pubblicazione. Autorizza nuovamente instagram_content_publish.",
+  instagram_token_expired: "La connessione Instagram è scaduta o revocata. Ricollega l'account.",
+  instagram_unavailable: "Verifica Meta non disponibile. Riprova più tardi.",
+  instagram_selected_connection_unavailable: "La connessione Instagram selezionata non è più disponibile. Ricollega o seleziona di nuovo il tuo account.",
+  instagram_credentials_missing: "Credenziali Instagram mancanti. Seleziona un account autorizzato o configura le credenziali manuali.",
+};
+
+const destinationErrorMessage = (error: unknown) => {
+  const message = error instanceof Error ? error.message : "Destinazione non salvata";
+  return destinationErrors[message] || message;
+};
+
+const lastStoryErrorMessage = (code: string | null) => {
+  if (!code) return null;
+  return destinationErrors[code] || "L'ultima pubblicazione non è riuscita. Verifica la connessione e i permessi.";
+};
 
 export default function InstagramStoryTab() {
   const [settings, setSettings] = useState<InstagramSettings | null>(null);
@@ -121,6 +142,31 @@ export default function InstagramStoryTab() {
     }
   };
 
+  const setConnectedDestination = async (selectMine: boolean) => {
+    setBusy("save");
+    setFeedback(null);
+    try {
+      const response = await fetch("/api/admin/instagram-story", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedInstagramScanUserId: selectMine ? "me" : null }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result?.error || "Destinazione non salvata");
+      const refreshed = await fetch("/api/admin/instagram-story", { cache: "no-store" });
+      const data = await refreshed.json();
+      if (!refreshed.ok) throw new Error(data?.error || "Impossibile aggiornare la destinazione");
+      applySettings(data);
+      setFeedback({ kind: "success", text: !selectMine
+        ? "Selezione rimossa: restano attive le credenziali manuali preesistenti."
+        : "Connessione Instagram verificata e selezionata per le storie manuali e programmate." });
+    } catch (error) {
+      setFeedback({ kind: "error", text: destinationErrorMessage(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const runStory = async (publish: boolean) => {
     if (publish && !window.confirm("Pubblicare adesso la story su Instagram?")) return;
     setBusy(publish ? "publish" : "preview");
@@ -193,9 +239,9 @@ export default function InstagramStoryTab() {
       <section aria-labelledby="instagram-access-title" className="border-t border-white/10 pt-7">
         <h3 id="instagram-access-title" className="mb-1 text-lg font-bold">Accesso</h3>
         <p className="mb-5 max-w-3xl text-sm text-gray-400">
-          Serve un account Instagram Business o Creator collegato a una pagina Facebook. Da Meta for Developers
-          genera un access token di lunga durata con i permessi <code>instagram_basic</code> e{" "}
-          <code>instagram_content_publish</code>. Il token viene salvato cifrato e non viene più mostrato.
+          Per le credenziali manuali usa un token Graph con <code>instagram_basic</code> (e{" "}
+          <code>instagram_content_publish</code> se deve pubblicare). In alternativa, autorizza dalla sezione
+          Destinazione con il flusso Meta facoltativo. Il token manuale viene salvato cifrato e non viene più mostrato.
         </p>
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_10rem]">
           <label className="block text-xs font-semibold text-gray-300">
@@ -250,6 +296,57 @@ export default function InstagramStoryTab() {
         </div>
       </section>
 
+      <section aria-labelledby="instagram-destination-title" className="border-t border-white/10 pt-7">
+        <h3 id="instagram-destination-title" className="mb-1 text-lg font-bold">Destinazione delle storie</h3>
+        <p className="mb-5 max-w-3xl text-sm text-gray-400">
+          La scelta è globale e viene usata sia per la pubblicazione manuale sia per quella programmata. Puoi selezionare solo la connessione del tuo account admin. Senza una selezione esplicita restano in uso le credenziali manuali attuali.
+        </p>
+        {settings.myConnection.canPublish ? (
+          <div className="mb-4 text-sm text-emerald-200">
+            <p className="mb-2">Account personale collegato: @{settings.myConnection.username} · permesso instagram_content_publish autorizzato.</p>
+            <a className="btn btn-outline" href="/api/admin/instagram-scan/oauth/start?publishing=1">Riautorizza pubblicazione con Meta</a>
+          </div>
+        ) : settings.myConnection.connected ? (
+          <div className="mb-4 text-sm text-amber-200">
+            <p className="mb-2">Account collegato @{settings.myConnection.username}, ma la pubblicazione non è autorizzata.</p>
+            <a className="btn btn-outline" href="/api/admin/instagram-scan/oauth/start?publishing=1">Autorizza pubblicazione con Meta</a>
+          </div>
+        ) : (
+          <div className="mb-4 text-sm text-gray-300">
+            <p className="mb-2">Nessun account Instagram collegato al tuo utente admin.</p>
+            <a className="btn btn-outline" href="/api/admin/instagram-scan/oauth/start?publishing=1">Collega account e autorizza pubblicazione</a>
+          </div>
+        )}
+        {settings.selectedConnectionConfigured && !settings.selectedConnectionIsMine && (
+          <p role="status" className="mb-4 text-amber-200">
+            La destinazione globale selezionata non è la tua connessione o non è più disponibile. Non verrà usato un account alternativo.
+          </p>
+        )}
+        {settings.selectedConnectionIsMine && !settings.myConnection.canPublish && (
+          <p role="alert" className="mb-4 text-amber-200">
+            La connessione selezionata non è più utilizzabile. La pubblicazione fallirà senza ricorrere alle credenziali manuali.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => void setConnectedDestination(true)}
+            disabled={busy !== null || !settings.myConnection.canPublish}
+            className="btn btn-primary disabled:opacity-50"
+          >
+            {settings.selectedConnectionIsMine ? "Connessione personale selezionata" : "Usa la mia connessione Instagram"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void setConnectedDestination(false)}
+            disabled={busy !== null || !settings.selectedConnectionConfigured}
+            className="btn btn-outline disabled:opacity-50"
+          >
+            Torna alle credenziali manuali
+          </button>
+        </div>
+      </section>
+
       <section aria-labelledby="instagram-schedule-title" className="border-t border-white/10 pt-7">
         <h3 id="instagram-schedule-title" className="mb-1 text-lg font-bold">Programmazione</h3>
         <p className="mb-5 max-w-3xl text-sm text-gray-400">
@@ -295,7 +392,7 @@ export default function InstagramStoryTab() {
           {settings.lastError && (
             <>
               <dt className="text-gray-400">Ultimo errore</dt>
-              <dd className="mb-0 break-words text-red-300">{settings.lastError}</dd>
+              <dd className="mb-0 break-words text-red-300">{lastStoryErrorMessage(settings.lastError)}</dd>
             </>
           )}
         </dl>

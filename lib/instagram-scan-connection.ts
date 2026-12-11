@@ -12,6 +12,7 @@ export class InstagramScanError extends Error {
 }
 
 export const INSTAGRAM_SCAN_SCOPES = ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management'] as const;
+export const INSTAGRAM_PUBLISH_SCOPE = 'instagram_content_publish';
 export const INSTAGRAM_USERNAME_PATTERN = /^[A-Za-z0-9._]{1,30}$/;
 export const INSTAGRAM_OAUTH_STATE_COOKIE = 'instagram_scan_oauth_state';
 export const INSTAGRAM_OAUTH_CALLBACK_PATH = '/api/admin/instagram-scan/oauth/callback';
@@ -85,11 +86,12 @@ export function instagramScanConfigured(): boolean {
 export const instagramRedirectUri = () => `${instagramAppOrigin()}${INSTAGRAM_OAUTH_CALLBACK_PATH}`;
 export const newInstagramOAuthState = () => randomBytes(32).toString('base64url');
 
-export function instagramOAuthUrl(state: string): string {
+export function instagramOAuthUrl(state: string, includePublishing = false): string {
   const { appId } = instagramAppCredentials();
   const url = new URL(`https://www.facebook.com/${instagramGraphVersion()}/dialog/oauth`);
+  const scopes = includePublishing ? [...INSTAGRAM_SCAN_SCOPES, INSTAGRAM_PUBLISH_SCOPE] : INSTAGRAM_SCAN_SCOPES;
   url.search = new URLSearchParams({
-    client_id: appId, redirect_uri: instagramRedirectUri(), state, scope: INSTAGRAM_SCAN_SCOPES.join(','), response_type: 'code',
+    client_id: appId, redirect_uri: instagramRedirectUri(), state, scope: scopes.join(','), response_type: 'code',
   }).toString();
   return url.toString();
 }
@@ -191,6 +193,24 @@ export async function findInstagramBusinessAccount(token: string, signal?: Abort
     }
   }
   throw new InstagramScanError('instagram_business_account_missing', 409);
+}
+
+export async function hasInstagramContentPublishPermission(token: string, signal?: AbortSignal): Promise<boolean> {
+  const payload = await graphRequest<{ data?: { permission?: unknown; status?: unknown }[] }>(
+    'account', 'me/permissions', {}, token, signal,
+  );
+  return Array.isArray(payload.data) && payload.data.some(
+    permission => permission?.permission === INSTAGRAM_PUBLISH_SCOPE && permission.status === 'granted',
+  );
+}
+
+export async function verifyInstagramPublishingAccount(token: string, igUserId: string, signal?: AbortSignal): Promise<void> {
+  if (!/^\d{5,30}$/.test(igUserId)) throw new InstagramScanError('instagram_invalid_account');
+  const [profile, canPublish] = await Promise.all([
+    graphRequest<{ id?: unknown }>('account', igUserId, { fields: 'id' }, token, signal),
+    hasInstagramContentPublishPermission(token, signal),
+  ]);
+  if (profile.id !== igUserId || !canPublish) throw new InstagramScanError('instagram_permission_denied', 403);
 }
 
 export type InstagramMedia = {

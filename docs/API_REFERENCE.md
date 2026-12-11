@@ -137,10 +137,15 @@ Implementazione: [connessione Graph/OAuth](../lib/instagram-scan-connection.ts),
 
 ### GET /api/admin/instagram-scan/oauth/start
 - Sessione admin. 503 se `META_APP_ID`/`META_APP_SECRET_KEY`/`INSTAGRAM_SCAN_ENCRYPTION_KEY` o l'origine non sono configurati. Imposta un cookie `state` httpOnly, SameSite=Lax (10 minuti) e reindirizza al dialog OAuth di Facebook Login con scope `instagram_basic,pages_show_list,pages_read_engagement,business_management`.
+- Il flusso predefinito resta scan-only. Solo `?publishing=1`, avviato esplicitamente dall'admin, aggiunge `instagram_content_publish`; il callback verifica poi `/me/permissions` con Meta prima di salvare il permesso.
 
 ### GET /api/admin/instagram-scan/oauth/callback
-- Sessione admin e `state` coincidente con il cookie (stesso utente). Scambia il codice in token long-lived (~60 giorni), individua il primo account Instagram professionale collegato a una Pagina, cifra il token (AES-256-GCM) e salva la connessione.
-- Reindirizza sempre a `/admin/servizi/instagram?instagram=connected|state_invalid|denied|oauth_failed|no_business_account|not_configured`, senza segreti nell'URL.
+- Sessione admin e `state` coincidente con il cookie (stesso utente). Scambia il codice in token long-lived (~60 giorni), individua il primo account Instagram professionale collegato a una Pagina e cifra il token (AES-256-GCM). Il permesso di pubblicazione è memorizzato solo se richiesto e confermato da Meta.
+- Reindirizza sempre a `/admin/servizi/instagram?instagram=connected|publishing_connected|publish_permission_missing|state_invalid|denied|oauth_failed|no_business_account|not_configured`, senza token o segreti nell'URL.
+
+### PATCH /api/admin/instagram-story
+- Sessione e ruolo admin database richiesti. `{ "selectedInstagramScanUserId": "me" }` verifica presso Meta la connessione dell'admin corrente e la seleziona come destinazione globale; `{ "selectedInstagramScanUserId": null }` rimuove la selezione e ripristina le credenziali manuali preesistenti. Non è accettato un ID proprietario fornito dal client.
+- La selezione memorizza sia l'admin sia l'ID dell'account Meta verificato: una riconnessione su un diverso account non cambia destinazione in silenzio. Una destinazione non più valida fallisce senza fallback; solo la rimozione esplicita della selezione riattiva le credenziali manuali.
 
 ### GET /api/cron/scan-instagram
 - Auth: `Authorization: Bearer <CRON_SECRET_KEY>`; 503 se KEY non configurato, 401 se errato. `maxDuration` 300 s, budget interno 260 s.
@@ -582,7 +587,7 @@ curl -X GET "http://localhost:3000/api/cron/scrape-visitpedemontana" \
 - Called once a day by [GET /api/cron/daily](#get-apicrondaily); it only runs on the weekdays (Europe/Rome) configured in the admin "Story Instagram" tab, once per day. Other calls return `{ "status": "skipped", "reason": "not_scheduled" }`.
 - Accepts only `CRON_SECRET_KEY`.
 - Query params: `force=1` bypasses the schedule (manual runs); `publish=1` / `publish=0` overrides the saved auto-publish setting.
-- Credentials come from the admin tab (token stored AES-256-GCM encrypted) and fall back to the `INSTAGRAM_*` env vars.
+- Credentials come from the explicitly selected Instagram-scan connection, if any; otherwise the prior encrypted admin-tab credentials and `INSTAGRAM_*` env fallback remain unchanged. A stale selection never falls back. Graph access tokens are sent in `Authorization` headers.
 - Requires a bearer token matching `CRON_SECRET_KEY`; returns 503 when KEY is not configured and 401 for an invalid token.
 
 Example request:
@@ -592,11 +597,12 @@ curl -X GET "http://localhost:3000/api/cron/generate-instagram-story" \
   -H "Authorization: Bearer <CRON_SECRET_KEY>"
 ```
 
-### GET | PUT | POST /api/admin/instagram-story
+### GET | PUT | PATCH | POST /api/admin/instagram-story
 - File: [app/api/admin/instagram-story/route.ts](../app/api/admin/instagram-story/route.ts)
 - Admin session required.
-- GET: current story settings (`igUserId`, `hasAccessToken`, `graphApiVersion`, `autoPublish`, `publishDays` 0=Sunday…6=Saturday, last run/media/error). The token is never returned.
+- GET: current story settings (`igUserId`, `hasAccessToken`, `graphApiVersion`, `autoPublish`, `publishDays` 0=Sunday…6=Saturday, selected destination state, own connection permission state, last run/media/error). The token is never returned.
 - PUT: saves settings. `accessToken` omitted keeps the stored token, `null` removes it, a string replaces it (encrypted with `INSTAGRAM_TOKEN_SECRET_KEY` or `NEXTAUTH_SECRET_KEY`).
+- PATCH: explicitly selects or clears the current database admin's own Meta-verified publishing connection.
 - POST: checks the saved credentials against the Graph API and returns `{ ok, username }`.
 - Returns 503 until the `InstagramStorySettings` migration is applied.
 

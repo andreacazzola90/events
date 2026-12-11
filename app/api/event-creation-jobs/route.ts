@@ -3,7 +3,7 @@ import { after, type NextRequest } from 'next/server';
 import sharp from 'sharp';
 import { prisma } from '@/lib/prisma';
 import { jobOwnerId, jobResponse } from '../../../lib/event-creation-job-access';
-import { canReadJob, JOB_HISTORY_TTL_MS, JOB_INPUT_TTL_MS, jobHash, MAX_JOB_IMAGE_BYTES, validJobId, validJobSecret } from '../../../lib/event-creation-job-policy';
+import { canReadJob, JOB_HISTORY_TTL_MS, JOB_INPUT_TTL_MS, jobHash, MAX_JOB_IMAGE_BYTES, MAX_JOB_IMAGE_PIXELS, MAX_JOB_IMAGE_SIDE, MAX_JOB_PROCESSING_SIDE, validJobId, validJobSecret } from '../../../lib/event-creation-job-policy';
 import { validatePublicScanUrl } from '../../../lib/pdf-url';
 
 export const runtime = 'nodejs';
@@ -60,10 +60,13 @@ export async function POST(request: NextRequest) {
         return jobResponse({ error: error instanceof Error ? error.message : 'Link non valido.' }, 400);
       }
     } else {
-      const image = await sharp(bytes, { limitInputPixels: 16_000_000 }).metadata().catch(() => null);
+      const image = await sharp(bytes, { limitInputPixels: MAX_JOB_IMAGE_PIXELS }).metadata().catch(() => null);
       if (!image || image.format !== formats[mimeType] || !image.width || !image.height ||
-          Math.min(image.width, image.height) < 32 || Math.max(image.width, image.height) > 4000 || (image.pages ?? 1) > 1) {
-        return jobResponse({ error: 'Locandina non valida: usa un’immagine statica fra 32 e 4000 pixel per lato.' }, 422);
+          Math.min(image.width, image.height) < 32 || Math.max(image.width, image.height) > MAX_JOB_IMAGE_SIDE ||
+          image.width * image.height > MAX_JOB_IMAGE_PIXELS ||
+          Math.min(image.width, image.height) * MAX_JOB_PROCESSING_SIDE < 32 * Math.max(image.width, image.height) ||
+          (image.pages ?? 1) > 1) {
+        return jobResponse({ error: 'Locandina non valida: usa un’immagine statica di almeno 32 pixel per lato, fino a 8000 pixel per lato e 16 megapixel, evitando proporzioni troppo allungate.' }, 422);
       }
     }
     const now = new Date();

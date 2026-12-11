@@ -23,6 +23,7 @@ export async function getInstagramScanAdminStatus(userId: number) {
   const connection = await prisma.instagramScanConnection.findUnique({
     where: { userId }, select: {
       status: true, username: true, tokenExpiresAt: true, lastError: true, lastRunAt: true,
+      instagramContentPublishGranted: true,
       lastVisited: true, lastPublished: true, lastDuplicates: true, lastDiscarded: true, lastFailed: true,
       sources: { orderBy: { createdAt: 'asc' }, select: { id: true, username: true, isActive: true, consentedAt: true, lastError: true, lastScannedAt: true } },
     },
@@ -33,6 +34,7 @@ export async function getInstagramScanAdminStatus(userId: number) {
     username: status === 'disconnected' ? null : connection?.username || null,
     tokenExpiresAt: status === 'active' ? connection?.tokenExpiresAt || null : null,
     tokenExpiresSoon: status === 'active' && Boolean(connection?.tokenExpiresAt && connection.tokenExpiresAt.getTime() - Date.now() < 7 * 86_400_000),
+    instagramContentPublishGranted: status === 'active' && connection?.instagramContentPublishGranted === true,
     lastError: connection?.lastError || null, lastRunAt: connection?.lastRunAt || null,
     lastRun: connection ? {
       visited: connection.lastVisited, published: connection.lastPublished, duplicates: connection.lastDuplicates,
@@ -42,11 +44,11 @@ export async function getInstagramScanAdminStatus(userId: number) {
   };
 }
 
-export async function saveInstagramConnection(userId: number, account: { igUserId: string; username: string; token: string; expiresAt: Date }) {
+export async function saveInstagramConnection(userId: number, account: { igUserId: string; username: string; token: string; expiresAt: Date; instagramContentPublishGranted: boolean }) {
   const encryptedToken = encryptInstagramToken(account.token);
   const data = {
     igUserId: account.igUserId, username: account.username, encryptedToken, tokenExpiresAt: account.expiresAt,
-    status: 'active', lastError: null,
+    status: 'active', lastError: null, instagramContentPublishGranted: account.instagramContentPublishGranted,
   };
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`instagram-scan-owner:${userId}`})::bigint)`;

@@ -5,6 +5,7 @@ import { Camera, Link2, Unplug, Pause, Play, Trash2, RefreshCw, Plus } from 'luc
 
 type InstagramScanStatus = {
   configured: boolean; connected: boolean; status: string; username: string | null; tokenExpiresAt: string | null; tokenExpiresSoon: boolean;
+  instagramContentPublishGranted: boolean;
   lastError: string | null; lastRunAt: string | null;
   lastRun: { visited: number; published: number; duplicates: number; discarded: number; failed: number } | null;
   sources: { id: string; username: string; isActive: boolean; consentedAt: string | null; lastError: string | null; lastScannedAt: string | null }[];
@@ -24,6 +25,7 @@ const messages: Record<string, string> = {
   instagram_token_unreadable: 'Token non leggibile con la chiave attuale. Ricollega l\'account.',
   instagram_rate_limited: 'Limite di richieste Meta raggiunto. Riprova piu tardi.',
   instagram_permission_denied: 'Permessi Meta insufficienti. Verifica i permessi concessi e l\'App Review.',
+  instagram_content_publish_required: 'Per pubblicare, autorizza instagram_content_publish con Meta.',
   instagram_unavailable: 'Instagram non raggiungibile. Riprova piu tardi.',
   instagram_api_rejected: 'Meta ha rifiutato la richiesta. Verifica configurazione e permessi.',
   instagram_source_not_business: 'Account inesistente o non Business/Creator: Business Discovery non disponibile.',
@@ -38,6 +40,8 @@ const messages: Record<string, string> = {
 };
 const oauthMessages: Record<string, string> = {
   connected: 'Account Instagram collegato.',
+  publishing_connected: 'Account Instagram collegato e permesso di pubblicazione verificato con Meta.',
+  publish_permission_missing: 'Meta non ha concesso instagram_content_publish. Nessuna credenziale è stata modificata.',
   state_invalid: 'Collegamento non valido o scaduto. Riprova.',
   denied: 'Autorizzazione negata su Facebook.',
   no_business_account: 'Nessun account Instagram professionale collegato a una Pagina Facebook autorizzata.',
@@ -81,7 +85,7 @@ export default function InstagramScanAdmin() {
     const url = new URL(window.location.href);
     const result = url.searchParams.get('instagram');
     if (result) {
-      if (result === 'connected') setNotice(oauthMessages.connected);
+      if (result === 'connected' || result === 'publishing_connected') setNotice(oauthMessages[result]);
       else setError(oauthMessages[result] || oauthMessages.oauth_failed);
       url.searchParams.delete('instagram');
       window.history.replaceState(null, '', url.pathname + url.search + url.hash);
@@ -154,6 +158,18 @@ export default function InstagramScanAdmin() {
       )}
       {status?.connected && (
         <>
+          <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
+            <p className="mb-2 text-gray-200">
+              {status.instagramContentPublishGranted
+                ? 'Meta ha verificato il permesso instagram_content_publish per questa connessione.'
+                : 'La scansione continua a funzionare senza permesso di pubblicazione. Autorizzalo solo se vuoi usare questo account per le storie.'}
+            </p>
+            {status.configured && (
+              <a href="/api/admin/instagram-scan/oauth/start?publishing=1" className={`btn btn-outline${busy ? ' btn-disabled' : ''}`} aria-disabled={busy}>
+                <Link2 size={18} />{status.instagramContentPublishGranted ? 'Riautorizza pubblicazione con Meta' : 'Autorizza pubblicazione con Meta'}
+              </a>
+            )}
+          </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-200 mt-5" aria-label="Stato connessione Instagram">
             <span className={expiresSoon ? 'text-amber-200' : ''}>Accesso valido fino al: {formatDate(status.tokenExpiresAt)}</span>
             <span>Ultima scansione: {formatDate(status.lastRunAt)}</span>

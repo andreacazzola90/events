@@ -118,6 +118,13 @@ model InstagramStorySettings {
   lastRunAt            DateTime?
   lastMediaId          String?
   lastError            String?
+  // Idempotency for the weekly social publication: one key per weekly range,
+  // with the id of every channel already published for that range. A retry
+  // after a partial failure only publishes the channels still missing.
+  lastPublicationKey   String?
+  lastInstagramPostId  String?
+  lastFacebookPostId   String?
+  lastInstagramStoryId String?
   updatedAt            DateTime  @updatedAt
 }
 
@@ -346,6 +353,9 @@ model InstagramScanConnection {
   username        String
   encryptedToken  String?
   instagramContentPublishGranted Boolean @default(false)
+  facebookPageId  String?
+  facebookPageName String?
+  pagesManagePostsGranted Boolean @default(false)
   tokenExpiresAt  DateTime?
   status          String    @default("active")
   lastError       String?

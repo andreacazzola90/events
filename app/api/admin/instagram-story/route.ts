@@ -26,7 +26,7 @@ type StoredSettings = Awaited<ReturnType<typeof prisma.instagramStorySettings.fi
 async function serialize(record: StoredSettings, userId: number) {
   const connection = await prisma.instagramScanConnection.findUnique({
     where: { userId },
-    select: { status: true, username: true, igUserId: true, instagramContentPublishGranted: true, encryptedToken: true },
+    select: { status: true, username: true, igUserId: true, instagramContentPublishGranted: true, facebookPageName: true, pagesManagePostsGranted: true, encryptedToken: true },
   });
   return {
     igUserId: record?.igUserId ?? "",
@@ -38,6 +38,10 @@ async function serialize(record: StoredSettings, userId: number) {
     lastRunSlot: record?.lastRunSlot ?? null,
     lastRunAt: record?.lastRunAt ?? null,
     lastMediaId: record?.lastMediaId ?? null,
+    lastInstagramPostId: record?.lastInstagramPostId ?? null,
+    lastFacebookPostId: record?.lastFacebookPostId ?? null,
+    lastInstagramStoryId: record?.lastInstagramStoryId ?? null,
+    lastPublicationKey: record?.lastPublicationKey ?? null,
     lastError: record?.lastError ?? null,
     selectedConnectionConfigured: record?.selectedInstagramScanUserId != null || record?.selectedInstagramScanIgUserId != null,
     selectedConnectionIsMine: record?.selectedInstagramScanUserId === userId &&
@@ -46,6 +50,8 @@ async function serialize(record: StoredSettings, userId: number) {
       connected: connection?.status === "active" && Boolean(connection.encryptedToken),
       username: connection?.status === "active" ? connection.username : null,
       canPublish: connection?.status === "active" && Boolean(connection.encryptedToken) && connection.instagramContentPublishGranted,
+      canPublishFacebook: connection?.status === "active" && Boolean(connection.encryptedToken) && connection.pagesManagePostsGranted,
+      facebookPageName: connection?.status === "active" ? connection.facebookPageName : null,
     },
     envFallback: {
       igUserId: Boolean(process.env.INSTAGRAM_IG_USER_ID),

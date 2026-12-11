@@ -15,6 +15,10 @@ export type InstagramStorySettingsRecord = InstagramStorySchedule & {
   selectedInstagramScanIgUserId?: string | null;
   graphApiVersion: string;
   lastRunSlot: string | null;
+  lastPublicationKey?: string | null;
+  lastInstagramPostId?: string | null;
+  lastFacebookPostId?: string | null;
+  lastInstagramStoryId?: string | null;
 };
 
 export type InstagramStorySettingsUpdate = InstagramStorySchedule & {

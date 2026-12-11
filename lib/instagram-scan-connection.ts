@@ -183,36 +183,79 @@ export async function exchangeInstagramCode(code: string, signal?: AbortSignal):
   return { token: long.access_token, expiresAt };
 }
 
-export async function findInstagramBusinessAccount(token: string, signal?: AbortSignal): Promise<{ igUserId: string; username: string }> {
-  const pages = await graphRequest<{ data?: { instagram_business_account?: { id?: unknown; username?: unknown } }[] }>('account', 'me/accounts', {
-    fields: 'instagram_business_account{id,username}', limit: '50',
+export type InstagramBusinessAccount = {
+  igUserId: string;
+  username: string;
+  facebookPageId: string | null;
+  facebookPageName: string | null;
+};
+
+export async function findInstagramBusinessAccount(token: string, signal?: AbortSignal): Promise<InstagramBusinessAccount> {
+  const pages = await graphRequest<{ data?: { id?: unknown; name?: unknown; instagram_business_account?: { id?: unknown; username?: unknown } }[] }>('account', 'me/accounts', {
+    fields: 'id,name,instagram_business_account{id,username}', limit: '50',
   }, token, signal);
   for (const page of Array.isArray(pages.data) ? pages.data : []) {
     const account = page?.instagram_business_account;
     if (typeof account?.id === 'string' && /^\d{5,30}$/.test(account.id) && typeof account.username === 'string' && INSTAGRAM_USERNAME_PATTERN.test(account.username)) {
-      return { igUserId: account.id, username: account.username };
+      return {
+        igUserId: account.id,
+        username: account.username,
+        facebookPageId: typeof page.id === 'string' && /^\d{5,30}$/.test(page.id) ? page.id : null,
+        facebookPageName: typeof page.name === 'string' && page.name.trim() ? page.name.trim().slice(0, 200) : null,
+      };
     }
   }
   throw new InstagramScanError('instagram_business_account_missing', 409);
 }
 
-export async function hasInstagramContentPublishPermission(token: string, signal?: AbortSignal): Promise<boolean> {
+/**
+ * Content publishing (Instagram feed/story and Facebook Page posts) must use
+ * the access token of the Facebook Page linked to the Instagram account, not
+ * the long-lived user token stored at OAuth time. The user token is only used
+ * to list the Pages and mint/refresh that Page token on each run, so the Page
+ * token itself is never stored or logged.
+ */
+export async function resolveFacebookPageAccessToken(
+  userToken: string,
+  igUserId: string,
+  signal?: AbortSignal,
+): Promise<{ facebookPageId: string; facebookPageName: string | null; pageAccessToken: string }> {
+  if (!/^\d{5,30}$/.test(igUserId)) throw new InstagramScanError('instagram_invalid_account');
+  const pages = await graphRequest<{ data?: { id?: unknown; name?: unknown; access_token?: unknown; instagram_business_account?: { id?: unknown } }[] }>('account', 'me/accounts', {
+    fields: 'id,name,access_token,instagram_business_account{id}', limit: '50',
+  }, userToken, signal);
+  for (const page of Array.isArray(pages.data) ? pages.data : []) {
+    if (page?.instagram_business_account?.id !== igUserId) continue;
+    if (typeof page.id !== 'string' || !/^\d{5,30}$/.test(page.id) ||
+      typeof page.access_token !== 'string' || !page.access_token) break;
+    return {
+      facebookPageId: page.id,
+      facebookPageName: typeof page.name === 'string' && page.name.trim() ? page.name.trim().slice(0, 200) : null,
+      pageAccessToken: page.access_token,
+    };
+  }
+  throw new InstagramScanError('facebook_page_unavailable', 409);
+}
+
+export async function hasMetaPermission(token: string, scope: string, signal?: AbortSignal): Promise<boolean> {
   const payload = await graphRequest<{ data?: { permission?: unknown; status?: unknown }[] }>(
     'account', 'me/permissions', {}, token, signal,
   );
   return Array.isArray(payload.data) && payload.data.some(
-    permission => permission?.permission === INSTAGRAM_PUBLISH_SCOPE && permission.status === 'granted',
+    permission => permission?.permission === scope && permission.status === 'granted',
   );
 }
 
-export async function hasFacebookPagePublishPermission(token: string, signal?: AbortSignal): Promise<boolean> {
-  const payload = await graphRequest<{ data?: { permission?: unknown; status?: unknown }[] }>(
-    'account', 'me/permissions', {}, token, signal,
-  );
-  return Array.isArray(payload.data) && payload.data.some(
-    permission => permission?.permission === FACEBOOK_PUBLISH_SCOPE && permission.status === 'granted',
-  );
+export async function hasInstagramContentPublishPermission(token: string, signal?: AbortSignal): Promise<boolean> {
+  return hasMetaPermission(token, INSTAGRAM_PUBLISH_SCOPE, signal);
 }
+
+export async function hasFacebookPublishPermission(token: string, signal?: AbortSignal): Promise<boolean> {
+  return hasMetaPermission(token, FACEBOOK_PUBLISH_SCOPE, signal);
+}
+
+/** Alias kept for compatibility with the master implementation. */
+export const hasFacebookPagePublishPermission = hasFacebookPublishPermission;
 
 export async function verifyInstagramPublishingAccount(token: string, igUserId: string, signal?: AbortSignal): Promise<void> {
   if (!/^\d{5,30}$/.test(igUserId)) throw new InstagramScanError('instagram_invalid_account');

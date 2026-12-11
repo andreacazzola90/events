@@ -7,6 +7,7 @@ import { CalendarRange, Check, Clock3, Link2, ListChecks, LoaderCircle, Pencil, 
 import { toast } from "react-toastify";
 import { generateUniqueSlug } from "../../lib/slug-utils";
 import EventPreview from "../components/EventPreview";
+import InstagramStoryTab from "../admin/InstagramStoryTab";
 import PageHeading from "../components/PageHeading";
 import LoadingAnimation from "../components/LoadingAnimation";
 import { groupEventsByScanOriginAndDate } from "../../lib/event-scan-groups";
@@ -22,6 +23,7 @@ type AccountTab =
   | "events"
   | "favorites"
   | "stats"
+  | "instagram"
   | "admin";
 
 export default function AccountPage() {
@@ -55,6 +57,12 @@ export default function AccountPage() {
     text: string;
   } | null>(null);
   const [activeTab, setActiveTab] = useState<AccountTab>("profile");
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "instagram") {
+      setActiveTab("instagram");
+    }
+  }, []);
   const [calendarDeliveryError, setCalendarDeliveryError] = useState<string | null>(null);
   const [googleCalendarEmail, setGoogleCalendarEmail] = useState<string | null>(null);
   const [googleCalendars, setGoogleCalendars] = useState<GoogleCalendarOption[]>([]);
@@ -312,7 +320,7 @@ export default function AccountPage() {
   );
 
   useEffect(() => {
-    if (!isAdmin && activeTab === "admin") {
+    if (!isAdmin && (activeTab === "admin" || activeTab === "instagram")) {
       setActiveTab("profile");
     }
   }, [isAdmin, activeTab]);
@@ -621,6 +629,18 @@ export default function AccountPage() {
                 className={`account-tab ${activeTab === "admin" ? "account-tab-active" : ""}`}
               >
                 Amministrazione
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "instagram"}
+                aria-controls="tab-panel-instagram"
+                onClick={() => setActiveTab("instagram")}
+                className={`account-tab ${activeTab === "instagram" ? "account-tab-active" : ""}`}
+              >
+                Instagram
               </button>
             )}
             <button
@@ -1105,6 +1125,14 @@ export default function AccountPage() {
             </div>
           </div>
         </div>
+        )}
+
+        {isAdmin && activeTab === "instagram" && (
+          <div id="tab-panel-instagram" role="tabpanel" className="account-content-panel surface-panel p-3 md:p-5">
+            <div className="bg-[#101218] p-4 sm:p-6">
+              <InstagramStoryTab />
+            </div>
+          </div>
         )}
 
         {/* Admin Cron Controls */}

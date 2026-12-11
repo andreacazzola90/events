@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
     try {
       let dryRun = false;
       let publish: boolean | undefined;
+      let channels: string[] | undefined;
       try {
         const body = await request.json();
         if (body?.target === "visitpedemontana") {
@@ -22,6 +23,12 @@ export async function POST(request: NextRequest) {
         }
         if (typeof body?.publish === "boolean") {
           publish = body.publish;
+        }
+        if (Array.isArray(body?.channels)) {
+          channels = body.channels.filter(
+            (channel: unknown): channel is string =>
+              channel === "post" || channel === "facebook" || channel === "story",
+          );
         }
       } catch {
         // Body opzionale: default instagram-story
@@ -54,6 +61,9 @@ export async function POST(request: NextRequest) {
         targetUrl.searchParams.set("force", "1");
         if (publish !== undefined) {
           targetUrl.searchParams.set("publish", publish ? "1" : "0");
+        }
+        if (channels?.length) {
+          targetUrl.searchParams.set("channels", channels.join(","));
         }
       }
 

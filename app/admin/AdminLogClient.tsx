@@ -5,7 +5,6 @@ import Link from "next/link";
 import { BellRing, CalendarRange, Clock3, Globe2, Image, ListFilter, Radio, Settings2, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import SiteSettingsTab from "./SiteSettingsTab";
-import InstagramStoryTab from "./InstagramStoryTab";
 import MessagingAccountsTab from "./MessagingAccountsTab";
 import NotificationsTab from "./NotificationsTab";
 import PageHeading from "../components/PageHeading";
@@ -404,7 +403,7 @@ function EventLogTab() {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-type Tab = "cron" | "events" | "appearance" | "instagram" | "messaging" | "notifications";
+type Tab = "cron" | "events" | "appearance" | "messaging" | "notifications";
 
 type AdminDestination = { label: string; icon: LucideIcon } & (
   { tab: Tab; href?: never } | { href: string; tab?: never }
@@ -420,7 +419,7 @@ const navigationGroups: { label: string; items: AdminDestination[] }[] = [
     { tab: "messaging", label: "Account e canali", icon: Radio },
   ] },
   { label: "Pubblicazione", items: [
-    { tab: "instagram", label: "Story Instagram", icon: Image },
+    { href: "/account?tab=instagram", label: "Instagram (nel profilo)", icon: Image },
     { href: "/admin/rassegne", label: "Rassegne", icon: CalendarRange },
   ] },
   { label: "Sito", items: [
@@ -494,8 +493,6 @@ export default function AdminLogClient() {
             <CronHistoryTab />
           ) : tab === "events" ? (
             <EventLogTab />
-          ) : tab === "instagram" ? (
-            <InstagramStoryTab />
           ) : tab === "messaging" ? (
             <MessagingAccountsTab />
           ) : tab === "notifications" ? (

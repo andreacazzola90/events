@@ -13,14 +13,50 @@ type InstagramSettings = {
   lastRunSlot: string | null;
   lastRunAt: string | null;
   lastMediaId: string | null;
+  lastInstagramPostId: string | null;
+  lastFacebookPostId: string | null;
+  lastInstagramStoryId: string | null;
+  lastPublicationKey: string | null;
   lastError: string | null;
   envFallback: { igUserId: boolean; accessToken: boolean };
   selectedConnectionConfigured: boolean;
   selectedConnectionIsMine: boolean;
-  myConnection: { connected: boolean; username: string | null; canPublish: boolean };
+  myConnection: { connected: boolean; username: string | null; canPublish: boolean; canPublishFacebook: boolean; facebookPageName: string | null };
 };
 
 type Feedback = { kind: "success" | "error"; text: string } | null;
+
+type ChannelResult = {
+  published: boolean;
+  mediaId?: string;
+  postId?: string;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+};
+
+type WeeklyPreview = {
+  storyUrl: string | null;
+  postUrl: string | null;
+  caption: string;
+  totalEvents: number;
+  range: { from: string; to: string } | null;
+  instagramPost: ChannelResult | null;
+  facebookPost: ChannelResult | null;
+  instagramStory: ChannelResult | null;
+};
+
+type RunMode = "preview" | "post" | "story" | "both";
+
+const channelStatusText = (channel: ChannelResult | null) => {
+  if (!channel) return null;
+  if (channel.error) return { text: channel.reason || "Pubblicazione non riuscita.", className: "text-red-300" };
+  if (channel.published && channel.reason === "already_published")
+    return { text: "Già pubblicato per questa settimana: non verrà duplicato.", className: "text-amber-200" };
+  if (channel.published) return { text: "Pubblicato.", className: "text-emerald-300" };
+  if (channel.reason === "not_selected") return { text: "Non selezionato in questa esecuzione.", className: "text-gray-400" };
+  return { text: "Anteprima generata, non ancora pubblicato.", className: "text-gray-400" };
+};
 
 const WEEKDAYS = [
   { value: 1, label: "Lun" },
@@ -38,6 +74,8 @@ const inputClass =
 const destinationErrors: Record<string, string> = {
   instagram_permission_denied: "Meta non conferma il permesso di pubblicazione. Autorizza nuovamente instagram_content_publish.",
   instagram_token_expired: "La connessione Instagram è scaduta o revocata. Ricollega l'account.",
+  facebook_permission_denied: "Permesso Facebook mancante o revocato. Autorizza nuovamente pages_manage_posts.",
+  facebook_page_unavailable: "Pagina Facebook collegata all'account Instagram non trovata. Ricollega l'account selezionando la Pagina.",
   instagram_unavailable: "Verifica Meta non disponibile. Riprova più tardi.",
   instagram_selected_connection_unavailable: "La connessione Instagram selezionata non è più disponibile. Ricollega o seleziona di nuovo il tuo account.",
   instagram_credentials_missing: "Credenziali Instagram mancanti. Seleziona un account autorizzato o configura le credenziali manuali.",
@@ -63,9 +101,9 @@ export default function InstagramStoryTab() {
   const [graphApiVersion, setGraphApiVersion] = useState("v22.0");
   const [autoPublish, setAutoPublish] = useState(false);
   const [publishDays, setPublishDays] = useState<number[]>([3]);
-  const [busy, setBusy] = useState<"save" | "test" | "preview" | "publish" | null>(null);
+  const [busy, setBusy] = useState<"save" | "test" | RunMode | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [preview, setPreview] = useState<WeeklyPreview | null>(null);
 
   const applySettings = useCallback((data: InstagramSettings) => {
     setSettings(data);
@@ -160,7 +198,7 @@ export default function InstagramStoryTab() {
       applySettings(data);
       setFeedback({ kind: "success", text: !selectMine
         ? "Selezione rimossa: restano attive le credenziali manuali preesistenti."
-        : "Connessione Instagram verificata e selezionata per le storie manuali e programmate." });
+        : "Connessione Instagram verificata e selezionata per la pubblicazione settimanale." });
     } catch (error) {
       setFeedback({ kind: "error", text: destinationErrorMessage(error) });
     } finally {
@@ -168,41 +206,56 @@ export default function InstagramStoryTab() {
     }
   };
 
-  const runStory = async (publish: boolean) => {
-    if (publish && !window.confirm("Pubblicare adesso la story e il post Instagram e il post Facebook?")) return;
-    setBusy(publish ? "publish" : "preview");
+  const runStory = async (mode: RunMode) => {
+    const publish = mode !== "preview";
+    const channels = mode === "post" ? ["post", "facebook"] : mode === "story" ? ["story"] : ["post", "facebook", "story"];
+    const confirmText =
+      mode === "post"
+        ? "Pubblicare adesso il post su Instagram e sulla Pagina Facebook?"
+        : mode === "story"
+          ? "Pubblicare adesso la storia su Instagram?"
+          : "Pubblicare adesso post Instagram, post Facebook e storia?";
+    if (publish && !window.confirm(confirmText)) return;
+    setBusy(mode);
     setFeedback(null);
     try {
       const response = await fetch("/api/admin/run-cron/instagram-story", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target: "instagram-story", publish }),
+        body: JSON.stringify({ target: "instagram-story", publish, channels }),
       });
       const result = await response.json();
       const data = result?.data;
-      if (publish && data?.status === "partial-error") {
-        const outcomes = [
-          ["Story Instagram", data.instagramStory],
-          ["Post Instagram", data.instagramPost],
-          ["Post Facebook", data.facebookPost],
-        ] as const;
-        throw new Error(outcomes.map(([label, outcome]) =>
-          `${label}: ${outcome?.published ? "pubblicato" : outcome?.reason || "non pubblicato"}`,
-        ).join(" · ") + ". Non ripetere l'intera pubblicazione senza controllare i contenuti già pubblicati.");
+      if (data?.latestImageUrl || data?.feedImageUrl) {
+        const stamp = Date.now();
+        setPreview({
+          storyUrl: data.latestImageUrl ? `${data.latestImageUrl}?t=${stamp}` : null,
+          postUrl: data.feedImageUrl ? `${data.feedImageUrl}?t=${stamp}` : null,
+          caption: data.caption || "",
+          totalEvents: data.totalEvents ?? 0,
+          range: data.range ?? null,
+          instagramPost: data.instagramPost ?? null,
+          facebookPost: data.facebookPost ?? null,
+          instagramStory: data.instagramStory ?? null,
+        });
       }
       if (!response.ok || result?.status !== 200 || data?.status !== "success") {
         throw new Error(data?.details || data?.error || result?.error || "Generazione non riuscita");
       }
-      if (publish && (!data.instagramStory?.published || !data.instagramPost?.published || !data.facebookPost?.published)) {
-        throw new Error("Pubblicazione non confermata per tutti i contenuti. Controlla Instagram e Facebook prima di riprovare.");
-      }
-      if (data.latestImageUrl) setPreviewUrl(`${data.latestImageUrl}?t=${Date.now()}`);
+      const publishedLabels = [
+        data.instagramPost?.published ? "post Instagram" : null,
+        data.facebookPost?.published ? "post Facebook" : null,
+        data.instagramStory?.published ? "storia" : null,
+      ].filter(Boolean);
       setFeedback({
         kind: "success",
         text: publish
-          ? `Story e post Instagram e post Facebook pubblicati (${data.totalEvents} eventi).`
-          : `Anteprima generata con ${data.totalEvents} eventi.`,
+          ? `Pubblicato: ${publishedLabels.join(", ")} (${data.totalEvents} eventi).`
+          : `Anteprime generate con ${data.totalEvents} eventi: controlla post e storia qui sotto.`,
       });
+      // Refresh last-published ids shown in the schedule section.
+      const refreshed = await fetch("/api/admin/instagram-story", { cache: "no-store" });
+      if (refreshed.ok) applySettings(await refreshed.json());
     } catch (error) {
       setFeedback({ kind: "error", text: error instanceof Error ? error.message : "Operazione non riuscita" });
     } finally {
@@ -234,9 +287,9 @@ export default function InstagramStoryTab() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="mb-1 text-xs uppercase tracking-widest text-gray-400">Social</p>
-          <h2 className="mb-2 text-2xl font-black sm:text-3xl">Story Instagram</h2>
+          <h2 className="mb-2 text-2xl font-black sm:text-3xl">Instagram</h2>
           <p className="mb-0 max-w-2xl text-sm text-gray-300">
-            Collega l’account Instagram e scegli quando generare e pubblicare la story con gli eventi della settimana.
+            Genera e guarda le anteprime del post e della storia con gli eventi della settimana, pubblicali insieme o uno alla volta, e scegli quando farlo in automatico. Il post va anche sulla Pagina Facebook con la stessa immagine e descrizione.
           </p>
         </div>
         <button
@@ -249,6 +302,96 @@ export default function InstagramStoryTab() {
           {busy === "save" ? "Salvataggio…" : "Salva modifiche"}
         </button>
       </header>
+
+      <section aria-labelledby="instagram-run-title" className="border-t border-white/10 pt-7">
+        <h3 id="instagram-run-title" className="mb-1 text-lg font-bold">Genera e pubblica</h3>
+        <p className="mb-5 max-w-3xl text-sm text-gray-400">
+          Genera le anteprime per vedere post e storia prima di pubblicare. Puoi pubblicare solo il post
+          (Instagram e Pagina Facebook), solo la storia, oppure tutto insieme. Se un canale è già stato
+          pubblicato per questa settimana non viene duplicato. Salva le modifiche alle impostazioni prima di generare o pubblicare.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => runStory("preview")}
+            disabled={busy !== null}
+            className="inline-flex min-h-10 items-center gap-2 border border-white/20 px-3 text-sm font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+          >
+            {busy === "preview" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ImageIcon className="h-4 w-4" aria-hidden="true" />}
+            Genera anteprime
+          </button>
+          <button
+            type="button"
+            onClick={() => runStory("post")}
+            disabled={busy !== null}
+            className="inline-flex min-h-10 items-center gap-2 border border-white/20 px-3 text-sm font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+          >
+            {busy === "post" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+            Pubblica post
+          </button>
+          <button
+            type="button"
+            onClick={() => runStory("story")}
+            disabled={busy !== null}
+            className="inline-flex min-h-10 items-center gap-2 border border-white/20 px-3 text-sm font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+          >
+            {busy === "story" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+            Pubblica storia
+          </button>
+          <button
+            type="button"
+            onClick={() => runStory("both")}
+            disabled={busy !== null}
+            className="btn btn-primary inline-flex items-center gap-2 disabled:opacity-50"
+          >
+            {busy === "both" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+            Pubblica post e storia
+          </button>
+        </div>
+        {preview && (
+          <div className="mt-6">
+            <p className="mb-4 text-sm text-gray-300">
+              {preview.totalEvents} eventi
+              {preview.range ? ` dal ${preview.range.from} al ${preview.range.to}` : ""}. Tocca un'immagine per aprirla a grandezza piena.
+            </p>
+            <div className="grid items-start gap-6 md:grid-cols-2">
+              <figure className="m-0">
+                <figcaption className="mb-2 text-sm font-bold">Post Instagram e Facebook</figcaption>
+                {preview.postUrl && (
+                  <a href={preview.postUrl} target="_blank" rel="noreferrer" className="block">
+                    <img src={preview.postUrl} alt="Anteprima post settimanale" className="aspect-[4/5] w-full max-w-md border border-white/15 object-cover" />
+                  </a>
+                )}
+                {[["Instagram", preview.instagramPost], ["Facebook", preview.facebookPost]].map(([label, channel]) => {
+                  const status = channelStatusText(channel as ChannelResult | null);
+                  return status ? (
+                    <p key={label as string} className={`mb-0 mt-2 text-sm ${status.className}`}>{label as string}: {status.text}</p>
+                  ) : null;
+                })}
+                {preview.caption && (
+                  <div className="mt-4 max-w-md">
+                    <p className="mb-1 text-xs font-semibold text-gray-300">Descrizione del post</p>
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-white/15 bg-[#17191f] p-3 font-sans text-sm text-gray-200">{preview.caption}</pre>
+                  </div>
+                )}
+              </figure>
+              <figure className="m-0">
+                <figcaption className="mb-2 text-sm font-bold">Storia Instagram</figcaption>
+                {preview.storyUrl && (
+                  <a href={preview.storyUrl} target="_blank" rel="noreferrer" className="block">
+                    <img src={preview.storyUrl} alt="Anteprima storia settimanale" className="aspect-[9/16] w-full max-w-64 border border-white/15 object-cover" />
+                  </a>
+                )}
+                {(() => {
+                  const status = channelStatusText(preview.instagramStory);
+                  return status ? <p className={`mb-0 mt-2 text-sm ${status.className}`}>Storia: {status.text}</p> : null;
+                })()}
+              </figure>
+            </div>
+          </div>
+        )}
+      </section>
+
 
       <section aria-labelledby="instagram-access-title" className="border-t border-white/10 pt-7">
         <h3 id="instagram-access-title" className="mb-1 text-lg font-bold">Accesso</h3>
@@ -311,13 +454,16 @@ export default function InstagramStoryTab() {
       </section>
 
       <section aria-labelledby="instagram-destination-title" className="border-t border-white/10 pt-7">
-        <h3 id="instagram-destination-title" className="mb-1 text-lg font-bold">Destinazione delle storie</h3>
+        <h3 id="instagram-destination-title" className="mb-1 text-lg font-bold">Destinazione della pubblicazione</h3>
         <p className="mb-5 max-w-3xl text-sm text-gray-400">
-          La scelta è globale e viene usata sia per la pubblicazione manuale sia per quella programmata. Puoi selezionare solo la connessione del tuo account admin. Senza una selezione esplicita restano in uso le credenziali manuali attuali.
+          La scelta è globale e viene usata sia per la pubblicazione manuale sia per quella programmata. Autorizzando la pubblicazione con Meta, la tua connessione viene selezionata automaticamente. Senza una selezione restano in uso le credenziali manuali attuali.
         </p>
         {settings.myConnection.canPublish ? (
           <div className="mb-4 text-sm text-emerald-200">
-            <p className="mb-2">Account personale collegato: @{settings.myConnection.username} · permesso instagram_content_publish autorizzato.</p>
+            <p className="mb-2">Account personale collegato: @{settings.myConnection.username} · permesso instagram_content_publish autorizzato
+              {settings.myConnection.canPublishFacebook
+                ? ` · Pagina Facebook${settings.myConnection.facebookPageName ? ` “${settings.myConnection.facebookPageName}”` : ""} autorizzata (pages_manage_posts).`
+                : " · permesso Facebook pages_manage_posts non ancora autorizzato: riautorizza per pubblicare anche sulla Pagina."}</p>
             <a className="btn btn-outline" href="/api/admin/instagram-scan/oauth/start?publishing=1">Riautorizza pubblicazione con Meta</a>
           </div>
         ) : settings.myConnection.connected ? (
@@ -365,12 +511,12 @@ export default function InstagramStoryTab() {
         <h3 id="instagram-schedule-title" className="mb-1 text-lg font-bold">Programmazione</h3>
         <p className="mb-5 max-w-3xl text-sm text-gray-400">
           Il cron giornaliero parte tra le 18:00 e le 19:00 UTC (19–20 in inverno, 20–21 in estate a Roma). Nei
-          giorni scelti l’immagine viene rigenerata con gli eventi da giovedì a mercoledì e, se la pubblicazione
-          automatica è attiva, pubblicata come story e post Instagram e come post sulla Pagina Facebook collegata.
+          giorni scelti viene generata l'immagine con gli eventi da giovedì a mercoledì e, se la pubblicazione
+          automatica è attiva, pubblicata come post Instagram, post Facebook e storia Instagram.
         </p>
         <label className="mb-5 flex items-center gap-3 text-sm font-semibold text-white">
           <input type="checkbox" checked={autoPublish} onChange={(event) => setAutoPublish(event.target.checked)} />
-          Pubblica automaticamente story e post Instagram e post Facebook
+          Pubblica automaticamente su Instagram e Facebook
         </label>
         <fieldset className="mb-5">
           <legend className="mb-2 text-xs font-semibold text-gray-300">Giorni</legend>
@@ -401,8 +547,12 @@ export default function InstagramStoryTab() {
           <dd className="mb-0 text-gray-200">
             {settings.lastRunAt ? new Date(settings.lastRunAt).toLocaleString("it-IT") : "Mai"}
           </dd>
-          <dt className="text-gray-400">Ultima story pubblicata</dt>
-          <dd className="mb-0 text-gray-200">{settings.lastMediaId ?? "Nessuna"}</dd>
+          <dt className="text-gray-400">Ultimo post Instagram</dt>
+          <dd className="mb-0 text-gray-200">{settings.lastInstagramPostId ?? "Nessuno"}</dd>
+          <dt className="text-gray-400">Ultimo post Facebook</dt>
+          <dd className="mb-0 text-gray-200">{settings.lastFacebookPostId ?? "Nessuno"}</dd>
+          <dt className="text-gray-400">Ultima storia pubblicata</dt>
+          <dd className="mb-0 text-gray-200">{settings.lastInstagramStoryId ?? settings.lastMediaId ?? "Nessuna"}</dd>
           {settings.lastError && (
             <>
               <dt className="text-gray-400">Ultimo errore</dt>
@@ -410,36 +560,6 @@ export default function InstagramStoryTab() {
             </>
           )}
         </dl>
-      </section>
-
-      <section aria-labelledby="instagram-run-title" className="border-t border-white/10 pt-7">
-        <h3 id="instagram-run-title" className="mb-1 text-lg font-bold">Esegui adesso</h3>
-        <p className="mb-5 text-sm text-gray-400">Salva le modifiche prima di generare o pubblicare.</p>
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => runStory(false)}
-            disabled={busy !== null}
-            className="inline-flex min-h-10 items-center gap-2 border border-white/20 px-3 text-sm font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-50"
-          >
-            {busy === "preview" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ImageIcon className="h-4 w-4" aria-hidden="true" />}
-            Genera anteprima
-          </button>
-          <button
-            type="button"
-            onClick={() => runStory(true)}
-            disabled={busy !== null}
-            className="btn btn-primary inline-flex items-center gap-2 disabled:opacity-50"
-          >
-            {busy === "publish" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
-            Pubblica ora su Instagram e Facebook
-          </button>
-        </div>
-        {previewUrl && (
-          <a href={previewUrl} target="_blank" rel="noreferrer" className="mt-6 inline-block">
-            <img src={previewUrl} alt="Anteprima story settimanale" className="w-56 border border-white/15" />
-          </a>
-        )}
       </section>
 
       {feedback && (

@@ -3,7 +3,7 @@ import { withAuth } from '../../../../../lib/auth-helpers';
 import { prisma } from '../../../../../lib/prisma';
 import {
   INSTAGRAM_OAUTH_STATE_COOKIE, InstagramScanError, exchangeInstagramCode, findInstagramBusinessAccount,
-  hasFacebookPagePublishPermission, hasInstagramContentPublishPermission, instagramAppOrigin, instagramStateMatches,
+  hasFacebookPublishPermission, hasInstagramContentPublishPermission, instagramAppOrigin, instagramStateMatches,
 } from '../../../../../../lib/instagram-scan-connection';
 import { saveInstagramConnection } from '../../../../../../lib/instagram-scan-store';
 
@@ -37,9 +37,14 @@ export async function GET(request: NextRequest) {
       const requestPublishing = authorizationMode === 'publishing';
       const publishingGranted = requestPublishing ? await hasInstagramContentPublishPermission(token, signal) : false;
       if (requestPublishing && !publishingGranted) return finish('publish_permission_missing');
-      if (requestPublishing && !await hasFacebookPagePublishPermission(token, signal)) return finish('facebook_publish_permission_missing');
-      await saveInstagramConnection(userId, { ...account, token, expiresAt, instagramContentPublishGranted: publishingGranted });
-      return finish(requestPublishing ? 'publishing_connected' : 'connected');
+      const facebookGranted = requestPublishing ? await hasFacebookPublishPermission(token, signal) : false;
+      await saveInstagramConnection(userId, {
+        ...account, token, expiresAt,
+        instagramContentPublishGranted: requestPublishing ? publishingGranted : undefined,
+        pagesManagePostsGranted: requestPublishing ? facebookGranted : undefined,
+      });
+      if (!requestPublishing) return finish('connected');
+      return finish(facebookGranted ? 'publishing_connected' : 'facebook_permission_missing');
     } catch (error) {
       const known = error instanceof InstagramScanError ? error.code : 'instagram_oauth_failed';
       return finish(known === 'instagram_business_account_missing' ? 'no_business_account' : known === 'instagram_key_not_configured' ? 'not_configured' : 'oauth_failed');

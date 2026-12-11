@@ -3,7 +3,7 @@ import { withAuth } from '../../../../../lib/auth-helpers';
 import { prisma } from '../../../../../lib/prisma';
 import {
   INSTAGRAM_OAUTH_STATE_COOKIE, InstagramScanError, exchangeInstagramCode, findInstagramBusinessAccount,
-  hasInstagramContentPublishPermission, instagramAppOrigin, instagramStateMatches,
+  hasFacebookPagePublishPermission, hasInstagramContentPublishPermission, instagramAppOrigin, instagramStateMatches,
 } from '../../../../../../lib/instagram-scan-connection';
 import { saveInstagramConnection } from '../../../../../../lib/instagram-scan-store';
 
@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
       const requestPublishing = authorizationMode === 'publishing';
       const publishingGranted = requestPublishing ? await hasInstagramContentPublishPermission(token, signal) : false;
       if (requestPublishing && !publishingGranted) return finish('publish_permission_missing');
+      if (requestPublishing && !await hasFacebookPagePublishPermission(token, signal)) return finish('facebook_publish_permission_missing');
       await saveInstagramConnection(userId, { ...account, token, expiresAt, instagramContentPublishGranted: publishingGranted });
       return finish(requestPublishing ? 'publishing_connected' : 'connected');
     } catch (error) {

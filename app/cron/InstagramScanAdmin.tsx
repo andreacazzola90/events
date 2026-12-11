@@ -40,8 +40,9 @@ const messages: Record<string, string> = {
 };
 const oauthMessages: Record<string, string> = {
   connected: 'Account Instagram collegato.',
-  publishing_connected: 'Account Instagram collegato e permesso di pubblicazione verificato con Meta.',
+  publishing_connected: 'Account Instagram collegato e permessi di pubblicazione Instagram e Facebook verificati con Meta.',
   publish_permission_missing: 'Meta non ha concesso instagram_content_publish. Nessuna credenziale è stata modificata.',
+  facebook_publish_permission_missing: 'Meta non ha concesso pages_manage_posts. Nessuna credenziale è stata modificata.',
   state_invalid: 'Collegamento non valido o scaduto. Riprova.',
   denied: 'Autorizzazione negata su Facebook.',
   no_business_account: 'Nessun account Instagram professionale collegato a una Pagina Facebook autorizzata.',

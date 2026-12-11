@@ -137,7 +137,7 @@ Implementazione: [connessione Graph/OAuth](../lib/instagram-scan-connection.ts),
 
 ### GET /api/admin/instagram-scan/oauth/start
 - Sessione admin. 503 se `META_APP_ID`/`META_APP_SECRET_KEY`/`INSTAGRAM_SCAN_ENCRYPTION_KEY` o l'origine non sono configurati. Imposta un cookie `state` httpOnly, SameSite=Lax (10 minuti) e reindirizza al dialog OAuth di Facebook Login con scope `instagram_basic,pages_show_list,pages_read_engagement,business_management`.
-- Il flusso predefinito resta scan-only. Solo `?publishing=1`, avviato esplicitamente dall'admin, aggiunge `instagram_content_publish`; il callback verifica poi `/me/permissions` con Meta prima di salvare il permesso.
+- Il flusso predefinito resta scan-only. Solo `?publishing=1`, avviato esplicitamente dall'admin, aggiunge `instagram_content_publish` e `pages_manage_posts`; il callback verifica entrambi tramite `/me/permissions` con Meta prima di salvare la connessione.
 
 ### GET /api/admin/instagram-scan/oauth/callback
 - Sessione admin e `state` coincidente con il cookie (stesso utente). Scambia il codice in token long-lived (~60 giorni), individua il primo account Instagram professionale collegato a una Pagina e cifra il token (AES-256-GCM). Il permesso di pubblicazione è memorizzato solo se richiesto e confermato da Meta.
@@ -583,11 +583,13 @@ curl -X GET "http://localhost:3000/api/cron/scrape-visitpedemontana" \
 
 ### GET /api/cron/generate-instagram-story
 - File: [app/api/cron/generate-instagram-story/route.ts](../app/api/cron/generate-instagram-story/route.ts)
-- Purpose: build the weekly story image (events Thursday → Wednesday, with poster thumbnails; events that do not fit are summarized as "+ altri N eventi") and optionally publish it to the Instagram Graph API
+- Purpose: build the weekly image (events Thursday → Wednesday) and optionally publish an Instagram story, an Instagram feed post and a photo post on the connected Facebook Page. The Instagram feed image is padded to 4:5 without cropping.
 - Called once a day by [GET /api/cron/daily](#get-apicrondaily); it only runs on the weekdays (Europe/Rome) configured in the admin "Story Instagram" tab, once per day. Other calls return `{ "status": "skipped", "reason": "not_scheduled" }`.
 - Accepts only `CRON_SECRET_KEY`.
 - Query params: `force=1` bypasses the schedule (manual runs); `publish=1` / `publish=0` overrides the saved auto-publish setting.
 - Credentials come from the explicitly selected Instagram-scan connection, if any; otherwise the prior encrypted admin-tab credentials and `INSTAGRAM_*` env fallback remain unchanged. A stale selection never falls back. Graph access tokens are sent in `Authorization` headers.
+- `instagramStory`, `instagramPost` and `facebookPost` report each publication separately. A failure on one destination does not prevent attempts on the others; partial publication returns `status: "partial-error"`. Check successful destinations before retrying to avoid duplicate posts.
+- Publishing requires a Facebook Page connected to the selected Instagram account, a Page access token retrievable through the authorized connection, and Meta permissions `instagram_content_publish` and `pages_manage_posts`. Existing connections must be reauthorized to grant the new permission.
 - Requires a bearer token matching `CRON_SECRET_KEY`; returns 503 when KEY is not configured and 401 for an invalid token.
 
 Example request:

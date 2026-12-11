@@ -13,6 +13,7 @@ export class InstagramScanError extends Error {
 
 export const INSTAGRAM_SCAN_SCOPES = ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management'] as const;
 export const INSTAGRAM_PUBLISH_SCOPE = 'instagram_content_publish';
+export const FACEBOOK_PUBLISH_SCOPE = 'pages_manage_posts';
 export const INSTAGRAM_USERNAME_PATTERN = /^[A-Za-z0-9._]{1,30}$/;
 export const INSTAGRAM_OAUTH_STATE_COOKIE = 'instagram_scan_oauth_state';
 export const INSTAGRAM_OAUTH_CALLBACK_PATH = '/api/admin/instagram-scan/oauth/callback';
@@ -89,7 +90,7 @@ export const newInstagramOAuthState = () => randomBytes(32).toString('base64url'
 export function instagramOAuthUrl(state: string, includePublishing = false): string {
   const { appId } = instagramAppCredentials();
   const url = new URL(`https://www.facebook.com/${instagramGraphVersion()}/dialog/oauth`);
-  const scopes = includePublishing ? [...INSTAGRAM_SCAN_SCOPES, INSTAGRAM_PUBLISH_SCOPE] : INSTAGRAM_SCAN_SCOPES;
+  const scopes = includePublishing ? [...INSTAGRAM_SCAN_SCOPES, INSTAGRAM_PUBLISH_SCOPE, FACEBOOK_PUBLISH_SCOPE] : INSTAGRAM_SCAN_SCOPES;
   url.search = new URLSearchParams({
     client_id: appId, redirect_uri: instagramRedirectUri(), state, scope: scopes.join(','), response_type: 'code',
   }).toString();
@@ -201,6 +202,15 @@ export async function hasInstagramContentPublishPermission(token: string, signal
   );
   return Array.isArray(payload.data) && payload.data.some(
     permission => permission?.permission === INSTAGRAM_PUBLISH_SCOPE && permission.status === 'granted',
+  );
+}
+
+export async function hasFacebookPagePublishPermission(token: string, signal?: AbortSignal): Promise<boolean> {
+  const payload = await graphRequest<{ data?: { permission?: unknown; status?: unknown }[] }>(
+    'account', 'me/permissions', {}, token, signal,
+  );
+  return Array.isArray(payload.data) && payload.data.some(
+    permission => permission?.permission === FACEBOOK_PUBLISH_SCOPE && permission.status === 'granted',
   );
 }
 

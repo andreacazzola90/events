@@ -50,6 +50,7 @@ const destinationErrorMessage = (error: unknown) => {
 
 const lastStoryErrorMessage = (code: string | null) => {
   if (!code) return null;
+  if (code === "instagram_publication_partial") return "Pubblicazione parziale: controlla i risultati del cron e i contenuti già pubblicati prima di riprovare.";
   return destinationErrors[code] || "L'ultima pubblicazione non è riuscita. Verifica la connessione e i permessi.";
 };
 
@@ -168,7 +169,7 @@ export default function InstagramStoryTab() {
   };
 
   const runStory = async (publish: boolean) => {
-    if (publish && !window.confirm("Pubblicare adesso la story su Instagram?")) return;
+    if (publish && !window.confirm("Pubblicare adesso la story e il post Instagram e il post Facebook?")) return;
     setBusy(publish ? "publish" : "preview");
     setFeedback(null);
     try {
@@ -179,14 +180,27 @@ export default function InstagramStoryTab() {
       });
       const result = await response.json();
       const data = result?.data;
+      if (publish && data?.status === "partial-error") {
+        const outcomes = [
+          ["Story Instagram", data.instagramStory],
+          ["Post Instagram", data.instagramPost],
+          ["Post Facebook", data.facebookPost],
+        ] as const;
+        throw new Error(outcomes.map(([label, outcome]) =>
+          `${label}: ${outcome?.published ? "pubblicato" : outcome?.reason || "non pubblicato"}`,
+        ).join(" · ") + ". Non ripetere l'intera pubblicazione senza controllare i contenuti già pubblicati.");
+      }
       if (!response.ok || result?.status !== 200 || data?.status !== "success") {
         throw new Error(data?.details || data?.error || result?.error || "Generazione non riuscita");
+      }
+      if (publish && (!data.instagramStory?.published || !data.instagramPost?.published || !data.facebookPost?.published)) {
+        throw new Error("Pubblicazione non confermata per tutti i contenuti. Controlla Instagram e Facebook prima di riprovare.");
       }
       if (data.latestImageUrl) setPreviewUrl(`${data.latestImageUrl}?t=${Date.now()}`);
       setFeedback({
         kind: "success",
-        text: data.instagramStory?.published
-          ? `Story pubblicata su Instagram (${data.totalEvents} eventi).`
+        text: publish
+          ? `Story e post Instagram e post Facebook pubblicati (${data.totalEvents} eventi).`
           : `Anteprima generata con ${data.totalEvents} eventi.`,
       });
     } catch (error) {
@@ -351,12 +365,12 @@ export default function InstagramStoryTab() {
         <h3 id="instagram-schedule-title" className="mb-1 text-lg font-bold">Programmazione</h3>
         <p className="mb-5 max-w-3xl text-sm text-gray-400">
           Il cron giornaliero parte tra le 18:00 e le 19:00 UTC (19–20 in inverno, 20–21 in estate a Roma). Nei
-          giorni scelti la story viene rigenerata con gli eventi da giovedì a mercoledì e, se la pubblicazione
-          automatica è attiva, pubblicata su Instagram.
+          giorni scelti l’immagine viene rigenerata con gli eventi da giovedì a mercoledì e, se la pubblicazione
+          automatica è attiva, pubblicata come story e post Instagram e come post sulla Pagina Facebook collegata.
         </p>
         <label className="mb-5 flex items-center gap-3 text-sm font-semibold text-white">
           <input type="checkbox" checked={autoPublish} onChange={(event) => setAutoPublish(event.target.checked)} />
-          Pubblica automaticamente su Instagram
+          Pubblica automaticamente story e post Instagram e post Facebook
         </label>
         <fieldset className="mb-5">
           <legend className="mb-2 text-xs font-semibold text-gray-300">Giorni</legend>
@@ -418,7 +432,7 @@ export default function InstagramStoryTab() {
             className="btn btn-primary inline-flex items-center gap-2 disabled:opacity-50"
           >
             {busy === "publish" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
-            Pubblica ora su Instagram
+            Pubblica ora su Instagram e Facebook
           </button>
         </div>
         {previewUrl && (

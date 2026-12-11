@@ -26,7 +26,10 @@ export async function runCronJob(
 ): Promise<CronJobResult> {
   try {
     const url = new URL(job.path, getCronDispatchOrigin(origin));
-    if (manual && job.key === "instagram-story") url.searchParams.set("force", "1");
+    if (manual && job.key === "instagram-story") {
+      url.searchParams.set("force", "1");
+      url.searchParams.set("publish", "1");
+    }
     const response = await fetch(url, {
       method: "GET",
       headers: { authorization },

@@ -22,6 +22,8 @@ The additive migration `20261211093000_add_instagram_story_connection` must be r
 
 Instagram scan OAuth remains scan-only by default. An admin may explicitly start the publishing-consent flow from the Story settings or Instagram scan page; Meta's `/me/permissions` response must confirm `instagram_content_publish` before the connection is marked publish-capable. Selection is restricted to that database admin's own active connection and is rechecked with Meta. A selected connection that expires, is disconnected, loses permission, or no longer belongs to an admin fails closed; it never falls back to another admin or legacy token. Clear the global selection explicitly to return to the existing manual credentials. Automatic story publication remains off unless an admin separately enables it.
 
+Publishing now also requires `pages_manage_posts`: reauthorize the selected connection after enabling the permission in Meta. The job publishes an Instagram story, an Instagram feed image with padding, and a photo on the Facebook Page linked to the selected Instagram account. Check each outcome before retrying a partial failure to avoid duplicate publications.
+
 Focused verification uses mocked Meta responses only. Actual authorization, real permission state, account publishing and deployment remain post-migration/operator-approved checks. Never put Meta tokens in URLs, logs or error responses; Graph requests use the Authorization header.
 
 Before any authorized production activation:

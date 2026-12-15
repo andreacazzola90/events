@@ -26,6 +26,7 @@ export const maxDuration = 300;
 type StoryEvent = {
   id: number;
   title: string;
+  description?: string;
   date: string;
   isoDate?: string;
   time: string;
@@ -121,83 +122,45 @@ function truncateText(text: string, maxLength: number): string {
   return `${text.slice(0, Math.max(0, maxLength - 1)).trim()}…`;
 }
 
-function formatDateLabel(date: Date): string {
-  return new Intl.DateTimeFormat("it-IT", {
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-  }).format(date);
-}
-
 const STORY_WIDTH = 1080;
 const STORY_HEIGHT = 1920;
-const LIST_TOP = 270;
-const LIST_BOTTOM = 1775;
-const HEADING_HEIGHT = 54;
-const ROW_HEIGHT = 104;
-const THUMB_SIZE = 88;
+const LIST_TOP = 190;
+const LIST_BOTTOM = 1780;
+const ROW_HEIGHT = 70;
+const GROUP_PADDING = 16;
+const THUMB_SIZE = 66;
 const THUMB_MAX_BYTES = 8 * 1024 * 1024;
-const COMPACT_HEADING_HEIGHT = 36;
 
-type StoryBlock =
-  | { kind: "heading"; text: string }
-  | { kind: "event"; event: StoryEvent };
+type StoryGroup = { date: string; events: StoryEvent[] };
 
 type StoryLayout = {
-  blocks: StoryBlock[];
-  headingHeight: number;
+  groups: StoryGroup[];
   rowHeight: number;
-  headingFontSize: number;
-  titleFontSize: number;
-  detailsFontSize: number;
+  groupPadding: number;
   includeThumbnails: boolean;
 };
 
-/** Fits every date heading and event row in the available height. */
 function layoutStoryBlocks(events: StoryEvent[]): StoryLayout {
-  const blocks: StoryBlock[] = [];
+  const groups: StoryGroup[] = [];
   const budget = LIST_BOTTOM - LIST_TOP;
-  const dateGroups = events.reduce(
-    (count, event, index) => count + (index === 0 || event.date !== events[index - 1].date ? 1 : 0),
-    0,
-  );
-  const fitsStandardLayout = events.length * ROW_HEIGHT + dateGroups * HEADING_HEIGHT <= budget;
-  const includeThumbnails = fitsStandardLayout;
-  const headingHeight = fitsStandardLayout ? HEADING_HEIGHT : COMPACT_HEADING_HEIGHT;
-  const rowHeight = fitsStandardLayout
-    ? ROW_HEIGHT
-    : Math.max(1, Math.floor((budget - dateGroups * headingHeight) / Math.max(events.length, 1)));
-  const headingFontSize = fitsStandardLayout ? 30 : Math.min(24, Math.floor(headingHeight * 0.65));
-  const titleFontSize = fitsStandardLayout ? 30 : Math.max(10, Math.min(30, Math.floor(rowHeight * 0.48)));
-  const detailsFontSize = fitsStandardLayout
-    ? 23
-    : rowHeight >= 38
-      ? Math.max(10, Math.floor(titleFontSize * 0.4))
-      : 0;
-  let currentDate: string | null = null;
-
   for (const event of events) {
-    const needsHeading = event.date !== currentDate;
-
-    if (needsHeading) {
-      const dateObj = parseEventDate(event.date);
-      blocks.push({
-        kind: "heading",
-        text: (dateObj ? formatDateLabel(dateObj) : event.date).toUpperCase(),
-      });
-      currentDate = event.date;
+    let group = groups[groups.length - 1];
+    if (!group || group.date !== event.date) {
+      group = { date: event.date, events: [] };
+      groups.push(group);
     }
-    blocks.push({ kind: "event", event });
+    group.events.push(event);
   }
 
+  const groupPadding = Math.min(GROUP_PADDING, Math.floor(budget / Math.max(groups.length * 4, 1)));
+  const rowHeight = Math.max(1, Math.min(ROW_HEIGHT, Math.floor(
+    (budget - groups.length * groupPadding) / Math.max(events.length, 1),
+  )));
   return {
-    blocks,
-    headingHeight,
+    groups,
     rowHeight,
-    headingFontSize,
-    titleFontSize,
-    detailsFontSize,
-    includeThumbnails,
+    groupPadding,
+    includeThumbnails: rowHeight >= 60,
   };
 }
 
@@ -240,21 +203,17 @@ async function renderStoryJpeg(
   end: Date,
 ): Promise<Buffer> {
   const layout = layoutStoryBlocks(events);
-  const { blocks } = layout;
   const thumbnails = new Map<number, string | null>();
   await Promise.all(
-    blocks.map(async (block) => {
-      if (block.kind === "event" && layout.includeThumbnails) {
-        thumbnails.set(block.event.id, await loadThumbnail(block.event.imageUrl));
+    events.map(async (event) => {
+      if (layout.includeThumbnails) {
+        thumbnails.set(event.id, await loadThumbnail(event.imageUrl));
       }
     }),
   );
 
-  const shortDate = new Intl.DateTimeFormat("it-IT", {
-    day: "2-digit",
-    month: "2-digit",
-  });
-  const rangeText = `${shortDate.format(start)} → ${shortDate.format(end)}`;
+  const shortDate = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long" });
+  const rangeText = `${start.getDate()} — ${shortDate.format(end)}`.toUpperCase();
 
   const h = createElement;
   const text = (content: string, style: Record<string, unknown>) =>
@@ -262,7 +221,10 @@ async function renderStoryJpeg(
 
   const renderEventRow = (event: StoryEvent) => {
     const thumb = thumbnails.get(event.id);
-    const details = [event.time?.trim(), event.location?.trim()].filter(Boolean).join(" • ");
+    const title = event.title.replace(/\s+/g, " ").trim();
+    const description = (event.description || "").replace(/\s+/g, " ").trim();
+    const copyFontSize = layout.includeThumbnails ? 21 : Math.max(8, Math.min(21, Math.floor(layout.rowHeight * 0.38)));
+    const thumbnailSize = Math.min(THUMB_SIZE, layout.rowHeight - 4);
     return h(
       "div",
       {
@@ -271,16 +233,22 @@ async function renderStoryJpeg(
           display: "flex",
           alignItems: "center",
           height: layout.rowHeight,
-          gap: layout.includeThumbnails ? 24 : 0,
+          gap: 12,
         },
       },
+      h(
+        "div",
+        { style: { display: "flex", flexDirection: "column", width: 120, flexShrink: 0, color: "#c4bcb6", fontSize: Math.min(19, copyFontSize), lineHeight: 1.25 } },
+        text(truncateText(event.time?.trim() || "", 12), {}),
+        text(truncateText(event.location?.trim() || "", 16), {}),
+      ),
       layout.includeThumbnails
         ? thumb
           ? h("img", {
               src: thumb,
-              width: THUMB_SIZE,
-              height: THUMB_SIZE,
-              style: { width: THUMB_SIZE, height: THUMB_SIZE, borderRadius: 14, objectFit: "cover" },
+              width: thumbnailSize,
+              height: thumbnailSize,
+              style: { width: thumbnailSize, height: thumbnailSize, borderRadius: 7, objectFit: "cover", flexShrink: 0 },
             })
           : h(
               "div",
@@ -289,12 +257,13 @@ async function renderStoryJpeg(
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  width: THUMB_SIZE,
-                  height: THUMB_SIZE,
-                  borderRadius: 14,
-                  background: "rgba(255,255,255,0.12)",
-                  color: "#FDE68A",
-                  fontSize: 40,
+                  width: thumbnailSize,
+                  height: thumbnailSize,
+                  flexShrink: 0,
+                  borderRadius: 7,
+                  background: "#443936",
+                  color: "#ff9a7f",
+                  fontSize: 28,
                 },
               },
               (event.title.trim()[0] || "•").toUpperCase(),
@@ -302,25 +271,10 @@ async function renderStoryJpeg(
         : null,
       h(
         "div",
-        {
-          style: {
-            display: "flex",
-            flexDirection: "column",
-            flex: 1,
-            minWidth: 0,
-            gap: layout.detailsFontSize > 0 ? 2 : 0,
-          },
-        },
-        text(truncateText(event.title.replace(/\s+/g, " ").trim(), 50), {
-          fontSize: layout.titleFontSize,
-          color: "#FFFFFF",
-        }),
-        details && layout.detailsFontSize > 0
-          ? text(truncateText(details.replace(/\s+/g, " "), 62), {
-              fontSize: layout.detailsFontSize,
-              color: "#CBD5E1",
-            })
-          : null,
+        { style: { display: "flex", position: "relative", flex: 1, minWidth: 0, fontSize: copyFontSize, lineHeight: 1.3 } },
+        // Satori needs one text run to wrap and clamp the title and description together.
+        h("div", { style: { display: "block", color: "#b2afa9", overflow: "hidden", lineClamp: layout.rowHeight >= 40 ? 2 : 1 } }, description ? `${title}  ·  ${description}` : title),
+        h("div", { style: { display: "block", position: "absolute", top: 0, left: 0, right: 0, color: "#f5f2ec", overflow: "hidden", lineClamp: layout.rowHeight >= 40 ? 2 : 1 } }, title),
       ),
     );
   };
@@ -334,36 +288,30 @@ async function renderStoryJpeg(
         display: "flex",
         flexDirection: "column",
         position: "relative",
-        background: "linear-gradient(135deg, #111827 0%, #1F2937 50%, #312E81 100%)",
-        color: "#FFFFFF",
+        background: "linear-gradient(160deg, #201816 0%, #171719 48%, #211a1a 100%)",
+        color: "#f5f2ec",
         fontFamily: "sans-serif",
       },
     },
-    h("div", {
-      style: {
-        position: "absolute",
-        left: 40,
-        top: 40,
-        width: STORY_WIDTH - 80,
-        height: STORY_HEIGHT - 80,
-        border: "2px solid rgba(255,255,255,0.25)",
-        borderRadius: 28,
-      },
-    }),
     h(
       "div",
       {
         style: {
           display: "flex",
           flexDirection: "column",
-          paddingLeft: 72,
-          paddingRight: 72,
-          paddingTop: 70,
+        paddingLeft: 65,
+        paddingRight: 65,
+        paddingTop: 65,
         },
       },
-      text("EVENTI SETTIMANA", { fontSize: 64, height: 78 }),
-      text(rangeText, { fontSize: 44, color: "#93C5FD", height: 56 }),
-      text("Dal giovedì al mercoledì successivo", { fontSize: 26, color: "#E5E7EB", height: 40 }),
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
+      h("div", { style: { display: "flex", fontSize: 21, fontWeight: 700 } }, "EVENT", h("span", { style: { color: "#d65a38" } }, "/"), "SCANNER"),
+      text("SCHIO & ALTO VICENTINO", { fontSize: 18, color: "#b2afa9", fontWeight: 700 }),
+      ),
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 30 } },
+      h("div", { style: { display: "flex", fontSize: 46, fontWeight: 700 } }, "Eventi della settimana", h("span", { style: { color: "#ff9a7f" } }, ".")),
+      text(`${rangeText}  •  ${events[0]?.id === -1 ? 0 : events.length} EVENTI`, { fontSize: 17, color: "#b2afa9", fontWeight: 700 }),
+      ),
     ),
     h(
       "div",
@@ -372,31 +320,32 @@ async function renderStoryJpeg(
           display: "flex",
           flexDirection: "column",
           position: "absolute",
-          left: 72,
-          right: 72,
+          left: 65,
+          right: 65,
           top: LIST_TOP,
+          borderTop: "1px solid rgba(255,255,255,0.2)",
         },
       },
-      ...blocks.map((block, index) =>
-        block.kind === "heading"
-          ? text(block.text, {
-              key: `heading-${index}`,
-              height: layout.headingHeight,
-              alignItems: "flex-end",
-              paddingBottom: layout.includeThumbnails ? 8 : 3,
-              fontSize: layout.headingFontSize,
-              color: "#FDE68A",
-            })
-          : renderEventRow(block.event),
-      ),
+      ...layout.groups.map((group) => {
+        const date = parseEventDate(group.date);
+        const weekday = date ? new Intl.DateTimeFormat("it-IT", { weekday: "short" }).format(date).replace(".", "").toUpperCase() : "";
+        const day = date ? String(date.getDate()).padStart(2, "0") : group.date;
+        const dateScale = Math.min(1, (group.events.length * layout.rowHeight + layout.groupPadding) / 65);
+        return h("div", {
+          key: group.date,
+          style: { display: "flex", paddingTop: layout.groupPadding / 2, paddingBottom: layout.groupPadding / 2, borderBottom: "1px solid rgba(255,255,255,0.13)", gap: 18 },
+        },
+        h("div", { style: { display: "flex", flexDirection: "column", width: 78, flexShrink: 0 } },
+          text(weekday, { fontSize: Math.max(1, Math.floor(18 * dateScale)), color: "#ff9a7f", fontWeight: 700 }),
+          text(day, { fontSize: Math.max(1, Math.floor(43 * dateScale)), lineHeight: 1, fontWeight: 700 }),
+        ),
+        h("div", { style: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0 } }, ...group.events.map(renderEventRow)));
+      }),
     ),
-    text("EventScanner • Schio e Alto Vicentino", {
-      position: "absolute",
-      left: 72,
-      top: 1806,
-      fontSize: 26,
-      color: "#D1D5DB",
-    }),
+    h("div", { style: { display: "flex", position: "absolute", left: 65, right: 65, bottom: 67, justifyContent: "space-between", fontSize: 17, fontWeight: 700 } },
+      text("LA TUA SETTIMANA, IN UN COLPO D’OCCHIO", { color: "#a7a29c" }),
+      text("EVENTSCANNER ↗", { color: "#ff9a7f" }),
+    ),
   );
 
   const png = await new ImageResponse(element, {
@@ -767,6 +716,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         title: true,
+        description: true,
         date: true,
         time: true,
         location: true,
@@ -803,6 +753,7 @@ export async function GET(request: NextRequest) {
         (event: StoryEventWithDate & { parsedDate: Date }): StoryEvent => ({
           id: event.id,
           title: event.title,
+          description: event.description,
           date: event.date,
           isoDate: toIsoDate(event.parsedDate),
           time: event.time,

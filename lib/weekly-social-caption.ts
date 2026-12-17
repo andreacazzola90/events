@@ -61,10 +61,9 @@ function dayHeading(isoDate: string): string {
 function eventBlock(event: WeeklyCaptionEvent): string {
   const emoji = CATEGORY_EMOJI[clean(event.category).toLowerCase()] || "📢";
   const title = clean(event.title);
-  const place = clean(event.location) || clean(event.organizer);
-  const lines = [`${emoji}${title}`];
-  if (place) lines.push(`🚩${place}`);
-  return lines.join("\n");
+  const time = clean(event.time);
+  // Andrea 2026-12-17: no venue line, so a full week fits one caption.
+  return time ? `${emoji}${time} ${title}` : `${emoji}${title}`;
 }
 
 const charCount = (value: string) => [...value].length;
@@ -73,9 +72,7 @@ const charCount = (value: string) => [...value].length;
  * Weekly events caption in the user's format:
  *
  * 𝗟𝘂𝗻𝗲𝗱𝗶 𝟮𝟵/𝟬𝟭
- *
- * 🎤Titolo evento
- * 🚩Luogo
+ * 🎤21:00 Titolo evento
  *
  * 𝗠𝗮𝗿𝘁𝗲𝗱𝗶 𝟯𝟬/𝟬𝟭
  * ...
@@ -107,8 +104,8 @@ export function buildWeeklyEventsCaption(
     for (const event of dateEvents) {
       const block = eventBlock(event);
       const candidate = sections.length && sections[sections.length - 1].startsWith(heading)
-        ? [...sections.slice(0, -1), `${sections[sections.length - 1]}\n\n${block}`]
-        : [...sections, `${heading}\n\n${block}`];
+        ? [...sections.slice(0, -1), `${sections[sections.length - 1]}\n${block}`]
+        : [...sections, `${heading}\n${block}`];
       const text = candidate.join("\n\n");
       if (charCount(text) > limit || (charCount(text) + charCount(suffix) > limit && truncated)) {
         truncated = true;
